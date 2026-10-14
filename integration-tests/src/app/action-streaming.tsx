@@ -2,6 +2,7 @@
 "use server";
 
 import { getActionRequest, redirect } from "spiceflow";
+import { deletedItemIds } from "./deleted-items";
 
 function sleep(ms: number) {
 	return new Promise((resolve) => setTimeout(resolve, ms));
@@ -21,6 +22,15 @@ export async function simpleAction(message: string): Promise<string> {
 
 export async function redirectAction(): Promise<never> {
 	throw redirect("/other");
+}
+
+export async function deleteItemAndRedirectAction(id: string): Promise<never> {
+	deletedItemIds.add(id);
+	throw redirect("/other");
+}
+
+export async function deleteItemFormAction(formData: FormData): Promise<never> {
+	return deleteItemAndRedirectAction(String(formData.get("id")));
 }
 
 export async function redirectWithCookieAction(): Promise<never> {

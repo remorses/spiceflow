@@ -41,6 +41,7 @@ import {
   __ToastRenderer as ToastRenderer,
 } from 'spiceflow/react'
 import type { ServerPayload } from '../spiceflow.js'
+import { ACTION_REDIRECT_HEADER } from './errors.js'
 import {
   DEPLOYMENT_ID_HEADER,
   getDocumentPath,
@@ -509,7 +510,9 @@ async function main() {
         { temporaryReferences },
       )
 
-      if (isFormAction) {
+      // Redirect payloads have no page tree; rendering one would blank the page
+      // before the navigation below commits.
+      if (isFormAction && !response.headers.has(ACTION_REDIRECT_HEADER)) {
         setPayloadDirect({
           payload: payloadPromise,
         })
@@ -543,7 +546,6 @@ async function main() {
             const nextHref = `${target.pathname}${target.search}${target.hash}`
             queueMicrotask(() => {
               router.push(nextHref)
-              router.refresh()
             })
           }
           return undefined

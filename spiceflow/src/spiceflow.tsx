@@ -62,6 +62,7 @@ import {
 } from './react/components.js'
 import { CollectedHead } from './react/head.js'
 import {
+  ACTION_REDIRECT_HEADER,
   getErrorContext,
   isNotFoundError,
   isRedirectError,
@@ -1700,6 +1701,7 @@ export class Spiceflow<
           formState: undefined,
           temporaryReferences: undefined,
           actionResponseHeaders: extraHeaders.keys().next().done ? undefined : extraHeaders,
+          isRedirect: true,
         }
       }
       // Thrown Responses (redirect for progressive enhancement, notFound, etc.)
@@ -1841,6 +1843,31 @@ export class Spiceflow<
     })
     if (actionState instanceof Response) {
       return actionState
+    }
+    // The client navigates to the redirect target and never reads `root`, so
+    // rendering the current page is wasted work. It can also fail: the action
+    // may have deleted the data this page's loaders need (notFound, 500).
+    if (actionState.isRedirect) {
+      const headers = new Headers({
+        'content-type': 'text/x-component;charset=utf-8',
+        'cache-control': 'no-store',
+        [ACTION_REDIRECT_HEADER]: '1',
+      })
+      if (actionState.actionResponseHeaders) {
+        appendHeaders(headers, actionState.actionResponseHeaders)
+      }
+      const deploymentId = await getDeploymentId()
+      if (deploymentId) {
+        headers.set(DEPLOYMENT_ID_HEADER, deploymentId)
+      }
+      const payload: ServerPayload = {
+        actionError: actionState.actionError,
+        actionErrorDigest: actionState.actionErrorDigest,
+      }
+      return new Response(
+        renderToReadableStream<ServerPayload>(payload, { signal: request.signal }),
+        { status: 200, headers },
+      )
     }
       try {
         return await routerContextStorage.run(
@@ -3560,6 +3587,8 @@ type ReactActionState = {
   // merged into the flight HTTP response even though the redirect itself is
   // encoded in the action error digest for client-side navigation.
   actionResponseHeaders?: Headers
+  // callServer action threw redirect(): skip loaders and the page render.
+  isRedirect?: boolean
 }
 
 function isReactMatchedRoute(route: {
@@ -3840,7 +3869,8 @@ function compareRouteSpecificity(
 }
 
 export interface ServerPayload {
-  root: FlightData
+  // Missing only on action redirect responses (ACTION_REDIRECT_HEADER).
+  root?: FlightData
   formState?: ReactFormState
   returnValue?: unknown
   actionError?: Error

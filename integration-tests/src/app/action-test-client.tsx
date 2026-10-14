@@ -6,6 +6,8 @@ import {
 	streamingAction,
 	simpleAction,
 	redirectAction,
+	deleteItemAndRedirectAction,
+	deleteItemFormAction,
 	redirectWithCookieAction,
 	redirectExternalSameServerAction,
 	jsxAction,
@@ -77,6 +79,27 @@ export function RedirectActionTest() {
 				Redirect external origin
 			</button>
 		</div>
+	);
+}
+
+export function DeleteItemRedirectTest({ id }: { id: string }) {
+	return (
+		<>
+			<button
+				data-testid="delete-item-redirect"
+				onClick={() => {
+					deleteItemAndRedirectAction(id);
+				}}
+			>
+				Delete item
+			</button>
+			<form action={deleteItemFormAction}>
+				<input type="hidden" name="id" value={id} />
+				<button type="submit" data-testid="delete-item-form-redirect">
+					Delete item (form)
+				</button>
+			</form>
+		</>
 	);
 }
 

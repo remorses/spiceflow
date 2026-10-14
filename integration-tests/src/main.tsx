@@ -3,6 +3,7 @@ import { Suspense, useActionState, useState } from "react";
 import { Spiceflow, serveStatic, redirect, parseFormData, json } from "spiceflow";
 import { IndexPage } from "./app/index";
 import { getCounter } from "./app/action";
+import { deletedItemIds, itemLoaderRuns } from "./app/deleted-items";
 
 import { Layout } from "./app/layout";
 import { StaticPage } from "./app/static-page";
@@ -33,6 +34,7 @@ import {
 	StreamingActionTest,
 	SimpleActionTest,
 	RedirectActionTest,
+	DeleteItemRedirectTest,
 	WrappedRedirectFormTest,
 	JsxActionTest,
 	JsxStreamingActionTest,
@@ -801,6 +803,21 @@ export const app = new Spiceflow()
 	})
 	.page("/server-action-redirect", async () => {
 		return <RedirectActionTest />;
+	})
+	.loader("/deletable-item/:id", async ({ params }) => {
+		itemLoaderRuns.set(params.id, (itemLoaderRuns.get(params.id) ?? 0) + 1);
+		if (deletedItemIds.has(params.id)) throw notFound();
+		return { itemId: params.id };
+	})
+	.page("/deletable-item/:id", async ({ params }) => {
+		return (
+			<div data-testid="deletable-item">
+				<span data-testid="item-loader-runs">
+					{itemLoaderRuns.get(params.id)}
+				</span>
+				<DeleteItemRedirectTest id={params.id} />
+			</div>
+		);
 	})
 	.page("/wrapped-server-action-redirect", async () => {
 		return <WrappedRedirectFormTest />;

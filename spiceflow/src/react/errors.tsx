@@ -91,6 +91,10 @@ export function isRedirectError(ctx?: ReactServerErrorContext) {
   return false
 }
 
+// Set on callServer responses whose action threw redirect(). The payload then
+// has no `root`, so the client must not render it.
+export const ACTION_REDIRECT_HEADER = 'x-spiceflow-action-redirect'
+
 export function isRedirectStatus(status: number) {
   return 300 <= status && status <= 399
 }

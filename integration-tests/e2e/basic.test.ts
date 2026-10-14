@@ -2135,6 +2135,33 @@ test.describe("server actions", () => {
 		await expect(page).toHaveURL(url("/other"), { timeout: 10000 });
 	});
 
+	for (const trigger of ["delete-item-redirect", "delete-item-form-redirect"]) {
+		test(`action redirect skips rendering the page it leaves (${trigger})`, async ({
+			page,
+		}) => {
+			// The action deletes the item whose loader would now throw notFound().
+			// The action response must not run that loader or render the old page.
+			test.skip(isRemote, "in-memory store");
+			const id = `item-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+			const failed: string[] = [];
+			const errors: string[] = [];
+			page.on("response", (res) => {
+				if (res.status() >= 400) failed.push(`${res.status()} ${res.url()}`);
+			});
+			page.on("pageerror", (err) => errors.push(err.message));
+			await page.goto(url(`/deletable-item/${id}`));
+			await expect(page.getByTestId("layout-mount-count")).toHaveText("1", {
+				timeout: 10000,
+			});
+			await expect(page.getByTestId("item-loader-runs")).toHaveText("1");
+			await page.getByTestId(trigger).click();
+			await expect(page).toHaveURL(url("/other"), { timeout: 10000 });
+			await expect(page.getByTestId("layout-mount-count")).toHaveText("1");
+			expect(failed).toEqual([]);
+			expect(errors).toEqual([]);
+		});
+	}
+
 	test("direct server action redirect preserves layout state", async ({
 		page,
 	}) => {
