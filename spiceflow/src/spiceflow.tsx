@@ -2884,6 +2884,11 @@ export class Spiceflow<
       return new Response(JSON.stringify('not found'), { status: 404 })
     }
     const request = context.request!
+    // The client disconnected mid-render (e.g. before the SSR shell was ready).
+    // Nobody reads this response and it is not an app error: skip onError and logs.
+    if (request.signal.aborted && err?.name === 'AbortError') {
+      return new Response(null, { status: 499 })
+    }
     let res = await this.runErrorHandlers({
       context,
       onErrorHandlers,

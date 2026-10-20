@@ -127,8 +127,17 @@ export function injectRSCPayload({
       if (scheduled) return
 
       scheduled = true
-      schedule(async () => {
-        flushBufferedChunks(controller)
+      schedule(() => {
+        // A client disconnect cancels the stream while a flush is scheduled.
+        // enqueue() then throws, which used to crash Node with an unhandled
+        // rejection. Drop the buffered HTML and release the Flight branch.
+        try {
+          flushBufferedChunks(controller)
+        } catch {
+          buffered.length = 0
+          if (!startedRSC) void rscStream?.cancel().catch(() => {})
+          return
+        }
         if (!startedRSC) {
           startedRSC = true
           void writeRSCStream(rscStream, controller)

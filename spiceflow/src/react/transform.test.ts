@@ -75,6 +75,19 @@ describe('injectRSCPayload', () => {
     expect(result).not.toContain('importmap')
   })
 
+  it('does not throw when the consumer cancels while a flush is scheduled', async () => {
+    const transform = injectRSCPayload({
+      rscStream: new ReadableStream({ start() {} }),
+    })
+    const reader = transform.readable.getReader()
+    void reader.read().catch(() => {})
+    const writer = transform.writable.getWriter()
+    // The chunk is buffered and its flush is scheduled for the next tick.
+    await writer.write(new TextEncoder().encode('<html><body>'))
+    await reader.cancel()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  })
+
   it('keeps the injected flight script wrapper valid', async () => {
     const encoder = new TextEncoder()
     const decoder = new TextDecoder()
