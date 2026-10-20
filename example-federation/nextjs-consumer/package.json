@@ -15,8 +15,8 @@
   },
   "dependencies": {
     "next": "^15.4.0-canary.84",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "spiceflow": "workspace:^"
   },
   "devDependencies": {

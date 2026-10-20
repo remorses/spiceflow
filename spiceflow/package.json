@@ -179,7 +179,7 @@
   "author": "Tommaso De Rossi, morse <beats.by.morse@gmail.com>",
   "license": "MIT",
   "dependencies": {
-    "@vitejs/plugin-rsc": "0.5.34",
+    "@vitejs/plugin-rsc": "0.5.38",
     "eventsource-parser": "^3.0.2",
     "its-fine": "^2.0.0",
     "nf3": "0.3.16"
@@ -220,7 +220,7 @@
     "js-base64": "^3.7.7",
     "js-yaml": "^4.1.0",
     "ps-tree": "^1.2.0",
-    "react-server-dom-webpack": "19.3.0",
+    "react-server-dom-webpack": "19.3.1",
     "rimraf": "^6.1.3",
     "rolldown": "^1.2.3",
     "superjson": "^2.2.2",
