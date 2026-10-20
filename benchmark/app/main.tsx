@@ -73,6 +73,31 @@ export const app = new Spiceflow()
       </div>
     )
   })
+  // Larger page to measure SSR stream cost: ~1000 rows, client Links and a
+  // Suspense boundary that streams in after the shell.
+  .page('/large', async function Large() {
+    const rows = Array.from({ length: 1000 }, (_, i) => pokemon[i % pokemon.length])
+    return (
+      <div className="flex flex-col gap-4 p-4">
+        <table>
+          <tbody>
+            {rows.map((p, i) => (
+              <tr key={i}>
+                <td>{i}</td>
+                <td>
+                  <Link href={`/pokemon/${p.id}`}>{p.name}</Link>
+                </td>
+                <td className="text-gray-600">row {i} of the large benchmark table</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <Suspense fallback={<div>Loading late rows...</div>}>
+          <LateRows />
+        </Suspense>
+      </div>
+    )
+  })
   .page('/pokemon/:id', async function PokemonDetails({ params: { id } }) {
     const match = pokemon.find((p) => p.id === Number(id))
 
@@ -106,6 +131,17 @@ function Loading() {
             Loading
           </span>
         </li>
+      ))}
+    </ul>
+  )
+}
+
+async function LateRows() {
+  await new Promise((resolve) => setTimeout(resolve, 1))
+  return (
+    <ul>
+      {pokemon.map((p) => (
+        <li key={p.id}>{p.name}</li>
       ))}
     </ul>
   )

@@ -190,6 +190,7 @@ async function main() {
       `Spiceflow static /static-page.html (${RUNTIME})`,
     )
     runBombardier(`${BASE}/about`, `Spiceflow RSC /about (${RUNTIME})`)
+    runBombardier(`${BASE}/large`, `Spiceflow RSC /large (${RUNTIME})`)
 
     // Redirect benchmarks: Spiceflow returns a Response, Next.js throws an error
     runBombardier(`${HONO_BASE}/redirect-test`, 'Hono redirect /redirect-test')
