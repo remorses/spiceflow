@@ -1138,7 +1138,12 @@ export type ValidatedHref<Paths extends string, Path extends string, QS extends 
         ? [PathHasRequiredQuery<QS, MatchingPathPattern<Paths, Path>>] extends [true]
           ? never
           : Path
-        : never)
+        : Path extends ExternalHref
+          ? Path
+          : never)
+
+// Absolute URLs are not app routes; the browser or router handles them as-is.
+type ExternalHref = `http://${string}` | `https://${string}`
 
 type HrefArgsInner<
   QS extends object,

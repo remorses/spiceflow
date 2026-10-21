@@ -539,6 +539,10 @@ test('Link: string variables accepted, invalid literals rejected', () => {
   // Resolved path with colon in value (ISO timestamp) — no false positive
   expectLink({ href: '/events/2026-05-06T12:00:00Z' as const })
 
+  // External absolute URL — accepted, the browser handles navigation
+  expectLink({ href: 'https://example.com' as const })
+  expectLink({ href: 'http://example.com/docs' as const })
+
   // @ts-expect-error - invalid literal rejected
   expectLink({ href: '/nonexistent' as const })
 })
