@@ -550,7 +550,7 @@ The RSC flight stream sends references to client components, not their code. Dur
 </details>
 
 <details>
-<summary>Put "use client" in each component file</summary>
+<summary>One directive per component file</summary>
 
 `clientChunks` receives one call per `"use client"` module. A barrel file with `"use client"` is a single module, so every component it re-exports lands in the same chunk. Put the directive in each component file and keep barrels directive-free:
 
