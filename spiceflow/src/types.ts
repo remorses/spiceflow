@@ -1017,16 +1017,21 @@ type UnionToIntersection<U> = (U extends any ? (x: U) => void : never) extends (
   ? I
   : never
 
+// Intersect boxed loader return types `{ loader: T }`. Boxing keeps a single
+// loader's union (`{ org: null } | { org: Org }`) from collapsing to never.
+type IntersectLoaders<Boxes> =
+  UnionToIntersection<Boxes> extends { loader: infer D } ? D : unknown
+
 // Merge all matching loader return types for a given path (least → most specific)
 export type MergedLoaderData<
   LoaderMap extends object,
   Path extends string,
 > = IsAny<LoaderMap> extends true
   ? any
-  : UnionToIntersection<
+  : IntersectLoaders<
       {
         [K in keyof LoaderMap & string]: LoaderMatchesPath<K, Path> extends true
-          ? LoaderMap[K]
+          ? { loader: LoaderMap[K] }
           : never
       }[keyof LoaderMap & string]
     >
@@ -1034,7 +1039,9 @@ export type MergedLoaderData<
 // Intersection of ALL loader return types (used when path is not a literal)
 export type AllLoaderData<LoaderMap extends object> = IsAny<LoaderMap> extends true
   ? any
-  : UnionToIntersection<LoaderMap[keyof LoaderMap]>
+  : IntersectLoaders<
+      { [K in keyof LoaderMap]: { loader: LoaderMap[K] } }[keyof LoaderMap]
+    >
 
 export type ExtractParamsFromPath<Path extends string> =
   Path extends `${string}:${infer Param}/${infer Rest}`

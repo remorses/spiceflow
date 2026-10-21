@@ -416,6 +416,22 @@ test('overlapping loaders merge into typed router data', () => {
   assertMergedGetLoaderData
 })
 
+test('loader returning a union keeps the union in merged loader data', () => {
+  const app = new Spiceflow()
+    .loader('/*', async () => ({ session: { user: { name: 'Ada' } } }))
+    .loader('/orgs/:id', async ({ params }) => {
+      if (params.id === 'missing') return { org: null }
+      return { org: { name: 'Acme' } }
+    })
+    .page('/orgs/:id', async ({ loaderData }) => {
+      loaderData.session.user.name
+      if (!loaderData.org) return 'not found'
+      return loaderData.org.name
+    })
+
+  app
+})
+
 test('Link: unregistered app accepts any string href', () => {
   // Without SpiceflowRegister, Link falls back to string (any path works)
   const a: LinkProps = { href: '/anything' }
