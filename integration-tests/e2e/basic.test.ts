@@ -575,6 +575,22 @@ test("client reference", async ({ page }) => {
 	await clientCounter.getByText("Client counter: 0").click();
 });
 
+test("first paint preloads few client chunks @build", async () => {
+	const html = await fetch(`${baseURL}${basePath}/`).then((r) => r.text());
+	const preloads = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)]
+		.map((m) => m[1].replace(/^.*\/assets\//, "").replace(/-[\w-]{8}\.js$/, ".js"))
+		.sort();
+	// React, react-dom and the spiceflow runtime share one framework chunk, and
+	// federation shims are not preloaded without externalizeShared.
+	expect(preloads).toEqual([
+		"entry.rsc.js",
+		"framework.js",
+		"index.js",
+		"rolldown-runtime.js",
+		"spiceflow-framework.js",
+	]);
+});
+
 test("unknown client reference after a deploy hard-reloads once", async ({
 	page,
 }) => {

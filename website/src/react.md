@@ -515,45 +515,53 @@ Only components that use browser-only APIs (hooks, DOM refs) need `'use client'`
 
 ## Code Splitting
 
-Code splitting of client components is **automatic** — you don't need `React.lazy()` or dynamic `import()`. Each `"use client"` file becomes a separate chunk, and the browser only loads the chunks needed for the current page.
+Code splitting of client components is **automatic**. You don't need `React.lazy()` or dynamic `import()`. The browser only loads the client chunks that the current page renders.
+
+By default spiceflow builds few client files:
+
+| Chunk | Contents | Loaded |
+| --- | --- | --- |
+| `framework` | React, react-dom, the spiceflow client runtime | every page |
+| one per server chunk | your `"use client"` components, grouped by the server chunk that renders them | pages that render one of them |
+
+Most apps have one server chunk, so all `"use client"` components share **one chunk**. Few files load fast, but a heavy component (a chart, a diagram renderer) then downloads on every page that renders any client component.
+
+Use the `clientChunks` option to give such components their own chunk. Return `undefined` to keep the default grouping:
+
+```ts
+// vite.config.ts
+spiceflow({
+  entry: './src/main.tsx',
+  clientChunks({ id }) {
+    if (id.includes('/components/chart')) return 'chart'
+  },
+})
+```
+
+Now `chart.tsx` only loads on pages that render `<Chart />`.
+
+The `framework` group is skipped when you set your own `build.rolldownOptions.output.codeSplitting`, `advancedChunks` or `manualChunks` for the client environment, and when `externalizeShared` is enabled.
 
 <details>
 <summary>How it works</summary>
 
-When the RSC flight stream is sent to the browser, it contains references to client component chunks rather than the actual code. The browser resolves and loads only the chunks referenced on the current page. If route `/about` uses `<Map />` and route `/dashboard` uses `<Chart />`, visiting `/about` will never download the Chart component's JavaScript.
+The RSC flight stream sends references to client components, not their code. During SSR spiceflow adds a `<link rel="modulepreload">` for the chunks of the components the page renders, plus their static imports. The browser loads only those chunks. A chunk that no rendered component uses is never downloaded.
 
 </details>
 
 <details>
-<summary>Barrel file pitfall</summary>
+<summary>Put "use client" in each component file</summary>
 
-Avoid barrel files with `"use client"`. If you have a single file with `"use client"` that re-exports many components, all of them end up in one chunk — defeating code splitting. Instead, put `"use client"` in each individual component file:
-
-```tsx
-// BAD — one big chunk for everything
-// src/components/index.tsx
-'use client'
-export { Chart } from './chart'
-export { Map } from './map'
-export { Table } from './table'
-```
+`clientChunks` receives one call per `"use client"` module. A barrel file with `"use client"` is a single module, so every component it re-exports lands in the same chunk. Put the directive in each component file and keep barrels directive-free:
 
 ```tsx
-// GOOD — each component is its own chunk
 // src/components/chart.tsx
 'use client'
 export function Chart() {
   /* ... */
 }
 
-// src/components/map.tsx
-;('use client')
-export function Map() {
-  /* ... */
-}
-
-// Re-export barrel has no directive, just passes through
-// src/components/index.tsx
+// src/components/index.tsx (no directive, just re-exports)
 export { Chart } from './chart'
 export { Map } from './map'
 ```

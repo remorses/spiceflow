@@ -183,6 +183,7 @@ export default function spiceflow({
   serveStaticImport = 'spiceflow',
   nft,
   prerenderOrigin,
+  clientChunks,
 }: {
   entry: string
   /** Public origin (e.g. `https://example.com`) that `staticPage()` routes see as
@@ -204,6 +205,11 @@ export default function spiceflow({
    *  Pass `{ analysis: true }` to re-enable glob expansion, or `{ analysis: false }` to
    *  disable all analysis for maximum speed and minimum memory. */
   nft?: NftOptions
+  /** Name the client chunk of a "use client" module. Return undefined to keep
+   *  the default grouping (one chunk per server chunk that references it).
+   *  Use it to move rarely rendered client components into their own chunks.
+   *  Example: `({ id }) => id.includes('/mermaid') ? 'mermaid' : undefined` */
+  clientChunks?: RscPluginOptions['clientChunks']
 }): Plugin[] {
   let server: ViteDevServer
   let resolvedOutDir = 'dist'
@@ -226,10 +232,11 @@ export default function spiceflow({
     // can drop them (hosts already provide React/spiceflow via import map).
     // User "use client" modules keep normal Vite chunk names — same path for
     // remotes and non-remote producers (e.g. holocron chat).
-    clientChunks(meta: { id: string; normalizedId: string }) {
+    clientChunks(meta) {
       if (meta.id.includes('spiceflow/') || meta.id.includes('spiceflow\\')) {
         return 'spiceflow-framework'
       }
+      return clientChunks?.(meta)
     },
 
     // Use RSC_ENCRYPTION_KEY env var when set (stable across deploys), otherwise
@@ -581,6 +588,29 @@ export default function spiceflow({
           config.build ??= {}
           config.build.rollupOptions ??= {}
           config.build.rollupOptions.preserveEntrySignatures = 'allow-extension'
+        }
+
+        // Put everything statically reachable from client entries (React,
+        // react-dom, spiceflow runtime) into one `framework` chunk. Without it
+        // the federation shim entries split shared code into ~10 tiny chunks.
+        // Externalized builds keep React external and need stable chunk identity.
+        if (name === 'client' && !externalizeShared) {
+          config.build ??= {}
+          config.build.rollupOptions ??= {}
+          const output = config.build.rollupOptions.output
+          const userOwnsChunking =
+            Array.isArray(output) ||
+            output?.codeSplitting !== undefined ||
+            output?.advancedChunks !== undefined ||
+            output?.manualChunks !== undefined
+          if (!userOwnsChunking) {
+            config.build.rollupOptions.output = {
+              ...output,
+              codeSplitting: {
+                groups: [{ name: 'framework', tags: ['$initial'] }],
+              },
+            }
+          }
         }
       },
     },
@@ -1056,6 +1086,9 @@ export default function spiceflow({
       externalizeShared: !!externalizeShared,
       setImportMapJson(json) {
         importMapJson = json
+        // Only externalized app chunks import these URLs on first paint.
+        // Otherwise they are loaded on demand by federated remote components.
+        if (!externalizeShared) return
         const imports = JSON.parse(json).imports as Record<string, string>
         modulePreloadUrls = [...new Set(Object.values(imports))]
       },
@@ -1089,7 +1122,7 @@ export default function spiceflow({
           importStatements.push(
             `import ${varName} from ${JSON.stringify(filePath + '?url')}`,
           )
-          preloadUrls.push(varName)
+          if (externalizeShared) preloadUrls.push(varName)
           for (const spec of specifiers) {
             mapEntries.push(`${JSON.stringify(spec)}: ${varName}`)
           }
