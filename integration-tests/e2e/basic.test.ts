@@ -2967,19 +2967,26 @@ test.describe("loaders", () => {
 	test("router.getLoaderData updates after client-side navigation", async ({
 		page,
 	}) => {
-		// Start on a page with loader data, expose router.getLoaderData on window
+		// Wait for hydration so the link uses client navigation, not a document load.
 		await page.goto(url("/loader-test/global"));
-		await expect(page.getByTestId("link-global-nested")).toBeVisible({
+		await expect(page.getByTestId("layout-mount-count")).toHaveText("1", {
 			timeout: 10000,
+		});
+		await page.evaluate(() => {
+			Reflect.set(window, "__loaderNavigationSentinel", true);
 		});
 
 		// Navigate to nested page (has wildcard + exact loaders)
 		await page.getByTestId("link-global-nested").click();
 		await expect(page).toHaveURL(url("/loader-test/nested"), { timeout: 10000 });
 
-		await expect(page.getByTestId("read-loader-data")).toBeVisible({
-			timeout: 10000,
-		});
+		// The URL changes before React commits the destination page.
+		await expect(page.getByTestId("loader-data-server")).toContainText(
+			'"nested":"from-nested-loader"',
+		);
+		expect(
+			await page.evaluate(() => Reflect.get(window, "__loaderNavigationSentinel")),
+		).toBe(true);
 		await page.getByTestId("read-loader-data").click();
 		await expect(async () => {
 			const clientData = await page
