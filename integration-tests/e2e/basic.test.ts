@@ -1,4 +1,4 @@
-import { execSync, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { execSync, spawn, type ChildProcess } from "node:child_process";
 import { createRequire } from "node:module";
 import { createServer, type AddressInfo } from "node:net";
 import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
@@ -107,7 +107,7 @@ async function waitForServer({
 	child,
 	port,
 }: {
-	child: ChildProcessWithoutNullStreams;
+	child: ChildProcess;
 	port: number;
 }) {
 	const startedAt = Date.now();
@@ -129,7 +129,7 @@ async function waitForServer({
 	throw new Error(`Timed out waiting for standalone server on port ${port}`);
 }
 
-async function stopProcess({ child }: { child: ChildProcessWithoutNullStreams }) {
+async function stopProcess({ child }: { child: ChildProcess }) {
 	if (child.exitCode !== null) return;
 
 	child.kill("SIGTERM");
@@ -3120,7 +3120,7 @@ test("Link with external href lets browser handle navigation", async ({
 	await expect(externalLink).toHaveAttribute("href", "https://example.com");
 	// Clicking should NOT be intercepted by the SPA router.
 	// Verify by checking that the link's click handler doesn't call preventDefault.
-	const wasDefaultPrevented = await externalLink.evaluate((el) => {
+	const wasDefaultPrevented = await externalLink.evaluate((el: HTMLElement) => {
 		return new Promise<boolean>((resolve) => {
 			el.addEventListener(
 				"click",

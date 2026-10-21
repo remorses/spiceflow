@@ -862,8 +862,9 @@ export const app = new Spiceflow()
 		const closedValue = "just-a-string";
 		async function myAction(formData: FormData) {
 			"use server";
-			const name = formData.get("name");
-			return `hello ${name}, state=${closedValue}`;
+			if (formData.get("name") !== "world" || closedValue !== "just-a-string") {
+				throw new Error("inline action lost its form data or closure value");
+			}
 		}
 		return (
 			<form action={myAction} data-testid="inline-action-form">
@@ -902,7 +903,7 @@ export const app = new Spiceflow()
 		);
 	})
 	.page("/form-action-error-test", async () => {
-		async function handleSubmit(prev: string, formData: FormData) {
+		async function handleSubmit(prev: string, formData: FormData): Promise<string> {
 			"use server";
 			throw new Error("Action failed: invalid input");
 		}
@@ -1063,6 +1064,8 @@ export const app = new Spiceflow()
 	.page("/loader-redirect", async () => {
 		return <div>should not render</div>;
 	})
+	// Types require `throw redirect()`; this route covers the runtime `return` path.
+	// @ts-expect-error loaders must return an object
 	.loader("/loader-redirect-return", async () => {
 		return redirect("/other");
 	})
@@ -1075,6 +1078,8 @@ export const app = new Spiceflow()
 	.page("/loader-notfound", async () => {
 		return <div>should not render</div>;
 	})
+	// Types require `throw notFound()`; this route covers the runtime `return` path.
+	// @ts-expect-error loaders must return an object
 	.loader("/loader-notfound-return", async () => {
 		return notFound();
 	})
@@ -1103,7 +1108,7 @@ if (process.env.STATIC_PAGE_ERROR) {
 	});
 }
 
-async function StaticPageThrows() {
+async function StaticPageThrows(): Promise<never> {
 	throw new Error("static page build error");
 }
 
