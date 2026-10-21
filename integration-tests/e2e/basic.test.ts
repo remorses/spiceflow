@@ -1566,98 +1566,51 @@ test.describe("prerender css", () => {
 });
 
 test.describe("prerender @build", () => {
-	test("prerendered RSC data is served for staticPage", async () => {
-		const response = await fetch(baseURL + "/static/one.rsc?__rsc=");
-		expect(response.status).toBe(200);
-		const contentType = response.headers.get("content-type") ?? "";
-		expect(contentType).toContain("text/x-component");
-	});
-
-	test("prerendered .rsc file content", async () => {
-		const fs = await import("node:fs");
-		const raw = fs.readFileSync("dist/client/static/one.rsc", "utf-8");
-		// Write to file for debugging instead of snapshots that break on unrelated changes
-		fs.writeFileSync(
-			"test-results/prerendered-rsc-flight-data.txt",
-			stabilize(raw),
-		);
-		expect(raw.length).toBeGreaterThan(0);
-		expect(raw).toContain("static page with id");
-	});
-
-	test("prerendered page HTML", async () => {
-		const fs = await import("node:fs");
-		const response = await fetch(baseURL + "/static/one", {
-			headers: { "sec-fetch-dest": "document" },
+	// Prerendered files live in dist/rsc/prerendered/, never in the public client dir.
+	// The server reads them after middleware, so x-middleware-1 is always set.
+	test("staticPage HTML, RSC and staticGet are served from files after middleware", async () => {
+		const [html, rsc, json] = await Promise.all([
+			fetch(`${baseURL}${basePath}/static/one`, {
+				headers: { "sec-fetch-dest": "document" },
+			}),
+			fetch(`${baseURL}${basePath}/static/one?__rsc=`),
+			fetch(`${baseURL}${basePath}/api/staticfile.json`),
+		]);
+		const summary = (res: Response) => ({
+			status: res.status,
+			prerendered: res.headers.get("x-spiceflow-prerendered"),
+			middleware: res.headers.get("x-middleware-1"),
+			contentType: res.headers.get("content-type"),
 		});
-		expect(response.status).toBe(200);
-		const html = await response.text();
-		// Write to file for debugging instead of snapshots that break on unrelated changes
-		fs.writeFileSync("test-results/prerendered-page-html.txt", stabilize(html));
-		expect(html).toContain("static page with id");
-		expect(html).toContain("</html>");
-	});
-
-	test("prerendered .html files exist on disk", async () => {
+		expect([summary(html), summary(rsc), summary(json)]).toEqual([
+			{ status: 200, prerendered: "1", middleware: "ok", contentType: "text/html;charset=utf-8" },
+			{ status: 200, prerendered: "1", middleware: "ok", contentType: "text/x-component;charset=utf-8" },
+			{ status: 200, prerendered: "1", middleware: "ok", contentType: "application/json" },
+		]);
 		const fs = await import("node:fs");
-		expect(fs.existsSync("dist/client/static/one.html")).toBe(true);
-		expect(fs.existsSync("dist/client/static/two.html")).toBe(true);
-		const html = fs.readFileSync("dist/client/static/one.html", "utf-8");
-		expect(html).toContain("static page with id");
-		expect(html).toContain("</html>");
-	});
-
-	test("prerender manifest includes html paths", async () => {
-		const fs = await import("node:fs");
-		const manifest = JSON.parse(
-			fs.readFileSync("dist/client/__prerender.json", "utf-8"),
-		);
-		const one = manifest.entries.find(
-			(e: { route: string }) => e.route === "/static/one",
-		);
-		expect(one).toBeTruthy();
-		expect(one.html).toBe("/static/one.html");
-		expect(one.data).toBe("/static/one.rsc");
-	});
-});
-
-test.describe("staticGet @build", () => {
-	test("staticGet .json file exists on disk after build", async () => {
-		const fs = await import("node:fs");
-		expect(fs.existsSync("dist/client/api/staticfile.json")).toBe(true);
-		const content = JSON.parse(
-			fs.readFileSync("dist/client/api/staticfile.json", "utf-8"),
-		);
-		expect(content).toEqual({
+		fs.writeFileSync("test-results/prerendered-page-html.txt", stabilize(await html.text()));
+		expect(await rsc.text()).toContain("static page with id");
+		expect(await json.json()).toEqual({
 			name: "integration-tests",
 			version: "1.0.0",
 			features: ["rsc", "streaming", "static-get"],
 		});
 	});
 
-	test("staticGet route is served as static file", async () => {
-		const response = await fetch(
-			`${baseURL}${basePath}/api/staticfile.json`,
-		);
-		expect(response.status).toBe(200);
-		const json = await response.json();
-		expect(json).toEqual({
-			name: "integration-tests",
-			version: "1.0.0",
-			features: ["rsc", "streaming", "static-get"],
-		});
-	});
-
-	test("prerender manifest includes staticGet entry", async () => {
+	test("prerendered files are not public", async () => {
 		const fs = await import("node:fs");
+		expect(fs.existsSync("dist/client/static/one.html")).toBe(false);
+		expect(fs.existsSync("dist/client/api/staticfile.json")).toBe(false);
 		const manifest = JSON.parse(
-			fs.readFileSync("dist/client/__prerender.json", "utf-8"),
+			fs.readFileSync("dist/rsc/prerendered/manifest.json", "utf-8"),
 		);
-		const entry = manifest.entries.find(
-			(e: { route: string }) => e.route === "/api/staticfile.json",
+		expect(Object.keys(manifest.routes).sort()).toEqual(
+			[`${basePath}/api/staticfile.json`, `${basePath}/static/one`, `${basePath}/static/two`].sort(),
 		);
-		expect(entry).toBeTruthy();
-		expect(entry.file).toBe("/api/staticfile.json");
+		const one = manifest.routes[`${basePath}/static/one`];
+		const html = fs.readFileSync(`dist/rsc/prerendered/${one.html.file}`, "utf-8");
+		expect(html).toContain("static page with id");
+		expect(html).toContain("</html>");
 	});
 });
 

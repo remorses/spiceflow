@@ -4,3 +4,4 @@
 
 export const publicDir = ''
 export const distDir = ''
+export const prerenderedDir = ''

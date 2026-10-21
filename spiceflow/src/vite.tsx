@@ -25,6 +25,7 @@ import {
   type ViteDevServer,
 } from 'vite'
 import { prerenderPlugin } from './react/prerender.js'
+import { PRERENDERED_DIR } from './react/deployment.js'
 import { serverFileGuardPlugin } from './server-file-guard.js'
 import { logger } from './logger.js'
 import { traceAndCopyDependencies, type NftOptions } from './trace-dependencies.js'
@@ -983,6 +984,7 @@ export default function spiceflow({
         `import { fileURLToPath as __fileURLToPath } from 'node:url'`,
         `let publicDir = ''`,
         `let distDir = ''`,
+        `let prerenderedDir = ''`,
         // Resolve the dist directory from the current module's location.
         // import.meta.filename is available in Node.js 20.11+; fall back to
         // import.meta.url (which webpack, Bun, and older Node ESM provide).
@@ -1001,9 +1003,10 @@ export default function spiceflow({
         `    const rscDir = basename(thisDir) === 'assets' ? dirname(thisDir) : thisDir`,
         `    publicDir = resolve(rscDir, ${JSON.stringify(clientRelativeFromRsc)})`,
         `    distDir = resolve(rscDir, ${JSON.stringify(distRelativeFromRsc)})`,
+        `    prerenderedDir = resolve(rscDir, ${JSON.stringify(PRERENDERED_DIR)})`,
         `  }`,
         `}`,
-        `export { publicDir, distDir }`,
+        `export { publicDir, distDir, prerenderedDir }`,
       ].join('\n')
     }),
     // Resolves to user's app entry module.

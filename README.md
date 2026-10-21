@@ -176,7 +176,7 @@ declare module 'spiceflow/react' {
 
 ### Static pages run middleware
 
-`.staticPage()` renders a page **once at build time** into `.html` and `.rsc` files. On Node.js and Cloudflare Workers, middleware registered with `.use()` still runs before every static page request, so redirects, auth checks, and response headers work on static pages too:
+`.staticPage()` renders a page **once at build time** into HTML and Flight files. Middleware registered with `.use()` still runs before every static page request, so redirects, auth checks, and response headers work on static pages too:
 
 ```tsx
 export const app = new Spiceflow()
@@ -186,7 +186,7 @@ export const app = new Spiceflow()
   .staticPage('/about', async () => <About />)
 ```
 
-On **Cloudflare Workers** the prerendered files are stored where only the Worker can read them, so Cloudflare never serves them before your middleware. Add an `ASSETS` binding in `wrangler.jsonc`; the Worker runs your `.use()` blocks, then returns the stored file without rendering again. See [Cloudflare prerendered pages](./website/src/cloudflare.md#prerendered-pages-staticpage).
+The prerendered files are stored where only the server can read them, so a static server or CDN never serves them before your middleware. The server runs your `.use()` blocks, then returns the stored file without rendering again. On **Node.js** and Vercel they live in `dist/rsc/prerendered/`. On **Cloudflare Workers** add an `ASSETS` binding in `wrangler.jsonc`; see [Cloudflare prerendered pages](./website/src/cloudflare.md#prerendered-pages-staticpage).
 
 Middleware also runs while `vite build` prerenders the page. That request has no cookies or user headers, so a middleware that redirects it makes the build fail.
 

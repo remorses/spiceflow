@@ -29,6 +29,8 @@ declare module 'virtual:spiceflow-deployment-id' {
 declare module 'virtual:spiceflow-dirs' {
   export const publicDir: string
   export const distDir: string
+  /** dist/rsc/prerendered: staticPage() and staticGet() responses written by `vite build`. */
+  export const prerenderedDir: string
 }
 
 declare module 'virtual:spiceflow-import-map' {

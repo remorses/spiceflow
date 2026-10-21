@@ -1,19 +1,22 @@
-// Prerender plugin: generates .html + .rsc Flight data files at build time for
-// staticPage() routes, and plain response files for staticGet() routes.
+// Prerender plugin: renders staticPage() routes (HTML + Flight data) and
+// staticGet() responses at build time, into a folder that is never public.
 // Uses buildApp with order:"post" so it runs AFTER @vitejs/plugin-rsc
 // writes the real assets manifest — no stub needed.
 //
 //   Node        import dist/ssr entry ──► entry.fetchHandler(request)
+//               ──► dist/rsc/prerendered/            (prerendered.rsc.ts reads it)
 //   Cloudflare  no static route calls in the bundle ──► skip
 //               vite.preview() runs the built Worker in workerd ──► fetch(previewUrl)
+//               ──► dist/client/cdn-cgi/_spiceflow/prerender/<deploymentId>/
+//                                                    (prerendered.workerd.ts reads it)
 //
+// Both folders hold numbered files plus manifest.json. The app reads them after
+// .use() middleware, so static servers and CDNs never serve them first.
 // Cloudflare SSR entries import `cloudflare:*` modules that Node cannot load,
 // so that build asks the running Worker for its routes (token-gated endpoint)
-// and fetches every page over HTTP. The files go to static assets under
-// /cdn-cgi/, which visitors cannot fetch: the Worker runs middleware, then
-// reads them through env.ASSETS (prerendered.workerd.ts).
+// and fetches every page over HTTP. Visitors cannot fetch /cdn-cgi/ assets.
 import fs from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -21,29 +24,14 @@ import type { Plugin, PluginOption, PreviewServer } from 'vite'
 import { formatDuration, logger } from '../logger.js'
 import { resolveBuiltEntry } from '../trace-dependencies.js'
 import {
-  DEPLOYMENT_ID_HEADER,
   PRERENDER_ASSETS_DIR,
   PRERENDER_ORIGIN_HEADER,
   PRERENDER_ROUTES_PATH,
   PRERENDER_TOKEN_HEADER,
+  PRERENDERED_DIR,
   RENDER_MODE_HEADER,
 } from './deployment.js'
 import type { PrerenderedFile, PrerenderedManifest } from './prerendered.js'
-
-type MaybePromise<T> = Promise<T> | T
-
-export type PrerenderFn = () => MaybePromise<string[]>
-
-export type PrerenderManifest = {
-  entries: PrerenderEntry[]
-}
-
-type PrerenderEntry = {
-  route: string
-  html?: string
-  data?: string
-  file?: string
-}
 
 type PrerenderRoute = { path: string; kind?: string }
 
@@ -145,31 +133,8 @@ export function prerenderPlugin({
             })
             return
           }
-          await prerenderNode({ ssrOutDir, clientOutDir, origin })
+          await prerenderNode({ ssrOutDir, rscOutDir, origin })
         },
-      },
-    },
-    {
-      name: prerenderPlugin.name + ':preview',
-      apply: (_config, env) => !!env.isPreview,
-      configurePreviewServer(server) {
-        // Cloudflare's preview serves dist/client through its own asset handling
-        // (/abc → abc.html). Rewriting to /abc.html there makes it redirect back to /abc.
-        if (isCloudflareConfig(server.config.plugins)) return
-        const outDir = path.resolve(
-          server.config.root,
-          server.config.environments.client.build.outDir,
-        )
-
-        server.middlewares.use((req, _res, next) => {
-          // rewrite `/abc` to `/abc.html` since Vite "mpa" mode doesn't support this
-          const url = new URL(req.url!, 'https://test.local')
-          const htmlFile = urlPathToHtmlPath(url.pathname)
-          if (fs.existsSync(path.join(outDir, htmlFile))) {
-            req.url = htmlFile
-          }
-          next()
-        })
       },
     },
   ]
@@ -177,10 +142,6 @@ export function prerenderPlugin({
 
 function isCloudflareConfig(plugins: readonly Plugin[]): boolean {
   return plugins.some((p) => p.name.startsWith('vite-plugin-cloudflare'))
-}
-
-function urlPathToHtmlPath(pathname: string) {
-  return pathname + (pathname.endsWith('/') ? 'index.html' : '.html')
 }
 
 /** The single host the built Worker is routed to (`routes` in dist/rsc/wrangler.json),
@@ -208,7 +169,7 @@ async function readCloudflareRouteOrigin(rscOutDir: string): Promise<string | un
 
 async function prerenderNode(dirs: {
   ssrOutDir: string
-  clientOutDir: string
+  rscOutDir: string
   origin?: string
 }) {
   const prev = globalThis.__SPICEFLOW_PRERENDER
@@ -219,8 +180,8 @@ async function prerenderNode(dirs: {
       path.resolve(entryPath)
     )
     const routes = await entry.getPrerenderRoutes()
-    await writePublicFiles({
-      clientOutDir: dirs.clientOutDir,
+    await writePrerenderedFiles({
+      outDir: path.join(dirs.rscOutDir, PRERENDERED_DIR),
       routes,
       fetch: (pathAndQuery) =>
         entry.fetchHandler(
@@ -312,7 +273,7 @@ async function prerenderCloudflare({
       routes: PrerenderRoute[]
     }
     if (routes.length) await warnIfNoAssetsBinding(rscOutDir)
-    await writeWorkerOnlyFiles({
+    await writePrerenderedFiles({
       outDir: path.join(clientOutDir, PRERENDER_ASSETS_DIR, deploymentId),
       routes,
       fetch: fetchFromWorker,
@@ -432,53 +393,9 @@ async function renderRoutes<T>({
   return results
 }
 
-/** Node: public files that serveStatic serves after middleware. */
-async function writePublicFiles({
-  clientOutDir,
-  routes,
-  fetch,
-}: {
-  clientOutDir: string
-  routes: PrerenderRoute[]
-  fetch: PrerenderFetch
-}) {
-  const start = performance.now()
-  logger.info('prerendering static routes...')
-  let deploymentId = ''
-
-  const entries = await renderRoutes({
-    routes,
-    fetch,
-    async write(rendered): Promise<PrerenderEntry> {
-      if (rendered.kind === 'get') {
-        const body = Buffer.from(await rendered.body.arrayBuffer())
-        await writeOutFile({ clientOutDir, file: rendered.route, body })
-        return { route: rendered.route, file: rendered.route }
-      }
-      deploymentId ||= rendered.rsc.headers.get(DEPLOYMENT_ID_HEADER) || ''
-      const isRoot = rendered.route === '/'
-      const dataFile = isRoot ? '/index.rsc' : rendered.route + '.rsc'
-      const htmlFile = isRoot ? '/index.html' : rendered.route + '.html'
-      await writeOutFile({ clientOutDir, file: dataFile, body: await rendered.rsc.text() })
-      await writeOutFile({ clientOutDir, file: htmlFile, body: await rendered.html.text() })
-      return { route: rendered.route, html: htmlFile, data: dataFile }
-    },
-  })
-  const manifest: PrerenderManifest = { entries }
-
-  await writeFile(
-    path.join(clientOutDir, '__prerender.json'),
-    JSON.stringify(manifest, null, 2),
-  )
-  await appendRscHeaders({ clientOutDir, manifest, deploymentId })
-  logger.success(
-    `prerendered ${routes.length} static routes in ${formatDuration(performance.now() - start)}`,
-  )
-}
-
-/** Cloudflare: files under /cdn-cgi/ that only the Worker can read, so middleware always runs first.
- *  Names have no extension: the asset server redirects `x.html` and `index.html` to pretty URLs. */
-async function writeWorkerOnlyFiles({
+/** Files plus manifest.json in a folder only the server can read, so middleware always runs first.
+ *  Names have no extension: the Cloudflare asset server redirects `x.html` and `index.html` to pretty URLs. */
+async function writePrerenderedFiles({
   outDir,
   routes,
   fetch,
@@ -489,12 +406,10 @@ async function writeWorkerOnlyFiles({
 }) {
   const start = performance.now()
   logger.info('prerendering static routes...')
+  await rm(outDir, { recursive: true, force: true })
+  await mkdir(outDir, { recursive: true })
   const store = async (response: Response, file: string): Promise<PrerenderedFile> => {
-    await writeOutFile({
-      clientOutDir: outDir,
-      file,
-      body: Buffer.from(await response.arrayBuffer()),
-    })
+    await writeFile(path.join(outDir, file), Buffer.from(await response.arrayBuffer()))
     // Other headers are not stored: preview adds its own, and middleware runs again per request
     return { file, contentType: response.headers.get('content-type') || undefined }
   }
@@ -517,58 +432,8 @@ async function writeWorkerOnlyFiles({
   })
   const manifest: PrerenderedManifest = { routes: Object.fromEntries(stored) }
 
-  await writeOutFile({
-    clientOutDir: outDir,
-    file: 'manifest.json',
-    body: JSON.stringify(manifest, null, 2),
-  })
+  await writeFile(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2))
   logger.success(
     `prerendered ${routes.length} static routes in ${formatDuration(performance.now() - start)}`,
-  )
-}
-
-async function writeOutFile({
-  clientOutDir,
-  file,
-  body,
-}: {
-  clientOutDir: string
-  file: string
-  body: string | Buffer
-}) {
-  const outPath = path.join(clientOutDir, file)
-  await mkdir(path.dirname(outPath), { recursive: true })
-  await writeFile(outPath, body)
-}
-
-/** Hosts that serve *.rsc without the Worker (Cloudflare assets, `_headers` format)
- *  need the Flight content type, which the client checks, and the deployment id.
- *  One wildcard rule: Cloudflare allows only 100 `_headers` rules. */
-async function appendRscHeaders({
-  clientOutDir,
-  manifest,
-  deploymentId,
-}: {
-  clientOutDir: string
-  manifest: PrerenderManifest
-  deploymentId: string
-}) {
-  if (!manifest.entries.some((e) => e.data)) return
-  const headersBody = [
-    '/*.rsc',
-    '  Content-Type: text/x-component;charset=utf-8',
-    ...(deploymentId ? [`  ${DEPLOYMENT_ID_HEADER}: ${deploymentId}`] : []),
-    '',
-  ].join('\n')
-  const headersPath = path.join(clientOutDir, '_headers')
-  const existingHeaders = await readFile(headersPath, 'utf8').catch(
-    (error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return ''
-      throw error
-    },
-  )
-  await writeFile(
-    headersPath,
-    existingHeaders ? `${existingHeaders.trimEnd()}\n\n${headersBody}` : headersBody,
   )
 }

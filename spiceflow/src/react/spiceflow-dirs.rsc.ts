@@ -2,4 +2,4 @@
 // the Vite virtual module. Resolved via package.json #spiceflow-dirs import
 // map under the "react-server" condition — only runs inside Vite RSC builds.
 
-export { publicDir, distDir } from 'virtual:spiceflow-dirs'
+export { publicDir, distDir, prerenderedDir } from 'virtual:spiceflow-dirs'

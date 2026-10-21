@@ -23,6 +23,9 @@ export const PRERENDER_ORIGIN_HEADER = 'x-spiceflow-prerender-origin'
  *  for itself, so visitors cannot fetch these files; only the Worker can, via `env.ASSETS`. */
 export const PRERENDER_ASSETS_DIR = '/cdn-cgi/_spiceflow/prerender'
 
+/** Node prerendered responses folder, inside the rsc output dir. Not public: only the server reads it. */
+export const PRERENDERED_DIR = 'prerendered'
+
 /** Response header on responses served from prerendered files. */
 export const PRERENDERED_HEADER = 'x-spiceflow-prerendered'
 

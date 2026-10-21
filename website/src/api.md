@@ -526,7 +526,7 @@ In this example, `./public/logo.png` wins over `./uploads/logo.png` because `./p
 
 ### Static Routes (Pre-rendered)
 
-Use `.staticGet()` to define API routes that are **pre-rendered at build time** and served as static files. The handler runs once during `vite build`, and the response body is written to `dist/client/` so it can be served directly without hitting the server at runtime:
+Use `.staticGet()` to define API routes that are **pre-rendered at build time**. The handler runs once during `vite build`; at runtime the server returns the stored response after `.use()` middleware, without calling the handler again:
 
 ```ts
 export const app = new Spiceflow()
@@ -542,7 +542,7 @@ export const app = new Spiceflow()
   )
 ```
 
-In development, `staticGet` routes behave like normal `.get()` handlers — the handler runs on every request. At build time, Spiceflow calls each handler and writes the output to disk. The route path should include a file extension (`.json`, `.xml`, `.txt`) so the static file server can detect the correct MIME type.
+In development, `staticGet` routes behave like normal `.get()` handlers: the handler runs on every request. At build time, Spiceflow calls each handler and stores the body and its `content-type` in `dist/rsc/prerendered/` on Node (Cloudflare uses private static assets). These files are never public, so static servers and CDNs cannot serve them before your middleware.
 
 For authorization, proxy, non-blocking auth, cookies, and graceful shutdown patterns, see [Middleware Patterns](./middleware-patterns.md).
 

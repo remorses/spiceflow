@@ -81,15 +81,15 @@ export const app = new Spiceflow()
     const rows = await db.query('SELECT month, revenue FROM sales WHERE year = 2025')
     return await encodeFederationPayload(<Chart data={rows} {...props} />)
   })
-  // Static: pre-rendered at build time and written to disk.
-  // Serve it from S3, a CDN, or any static host — no server needed at runtime.
+  // Static: pre-rendered at build time. The server returns the stored
+  // response after middleware, without running the query again.
   .staticGet('/api/table', async () => {
     const rows = await db.query('SELECT name, role, department FROM employees')
     return await encodeFederationPayload(<Table rows={rows} />)
   })
 ```
 
-The `.staticGet` route runs at build time and writes the response to disk. You can upload the output to S3 or any static host — the host app fetches it like any other URL, and `RenderFederatedPayload` renders it with full SSR and hydration. No server running for the remote at runtime.
+The `.staticGet` route runs at build time and the remote stores the response. At runtime the remote returns that stored response after its `.use()` middleware, so the database is only queried during `vite build`. The host app fetches it like any other URL, and `RenderFederatedPayload` renders it with full SSR and hydration.
 
 **Host app** — fetches the response and renders it:
 

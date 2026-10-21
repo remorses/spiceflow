@@ -68,6 +68,8 @@ export function vercelPlugin(): Plugin[] {
   return [
     {
       name: 'spiceflow:vercel',
+      // Vite sorts by enforce before hook order: match the prerender plugin so this runs after it
+      enforce: 'post',
       apply: 'build',
 
       configResolved(config) {
@@ -152,11 +154,13 @@ async function generateVercelOutput({
   // 3. Copy server bundles into the function directory.
   //    Preserve the same relative structure so import.meta.filename
   //    based path resolution works identically to the normal Node build.
+  //    rsc/prerendered/ holds staticPage()/staticGet() responses: only the
+  //    function reads them, after middleware, so they are not in static/.
   await cp(rscDir, path.join(funcDir, 'rsc'), { recursive: true })
   await cp(ssrDir, path.join(funcDir, 'ssr'), { recursive: true })
 
   // 4. Copy client assets inside the function too, so serveStatic
-  //    can find .rsc files and other assets at the expected relative path.
+  //    can serve client files for requests that reach the function.
   //    The auto-injected serveStatic detects assets/ nesting and walks up
   //    to rsc/, then resolves '../client' → funcDir/client/.
   await cp(clientDir, path.join(funcDir, 'client'), { recursive: true })

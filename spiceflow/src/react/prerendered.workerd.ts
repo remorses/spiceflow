@@ -11,7 +11,7 @@ import {
   PRERENDER_TOKEN_HEADER,
   PRERENDERED_HEADER,
 } from './deployment.js'
-import type { PrerenderedManifest } from './prerendered.js'
+import { findPrerenderedFile, type PrerenderedManifest } from './prerendered.js'
 
 type AssetsBinding = { fetch(input: string): Promise<Response> }
 
@@ -37,8 +37,7 @@ export async function readPrerendered({
   if (!deploymentId) return undefined
 
   manifestPromise ??= loadManifest({ assets, deploymentId })
-  const entry = (await manifestPromise)?.routes[path.replace(/\/$/, '') || '/']
-  const stored = entry?.body ?? (rsc ? entry?.rsc : entry?.html)
+  const stored = findPrerenderedFile({ manifest: await manifestPromise, path, rsc })
   if (!stored) return undefined
 
   const response = await assets.fetch(assetUrl(deploymentId, stored.file))

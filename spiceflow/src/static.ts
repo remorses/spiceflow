@@ -32,13 +32,6 @@ function markStaticMiddleware<T extends MiddlewareHandler>(handler: T): T {
   return handler
 }
 
-/** Client RSC fetches (`?__rsc`) read the prerendered Flight file: /about → /about.rsc, / → /index.rsc. */
-function getStaticPathname(url: URL): string {
-  if (!url.searchParams.has('__rsc') || url.pathname.endsWith('.rsc')) return url.pathname
-  const pathname = url.pathname.replace(/\/$/, '')
-  return pathname ? pathname + '.rsc' : '/index.rsc'
-}
-
 /**
  * This middleware is not directly used by the user. Create a wrapper specifying `getContent()` by the environment such as Deno or Bun.
  */
@@ -113,7 +106,7 @@ function getResolvedFilePath<E extends Env>({
 
   if (!filename) {
     try {
-      filename = decodeURI(getStaticPathname(new URL(c.request.url)))
+      filename = decodeURI(new URL(c.request.url).pathname)
     } catch {
       return
     }
