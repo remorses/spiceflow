@@ -173,11 +173,20 @@ export function sanitizeErrorMessage(message: string): string {
   }
 }
 
+/** HTTP status of a thrown error. better-auth's APIError has a string `status` and a numeric `statusCode`. */
+export function getErrorStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object') return undefined
+  const status = Reflect.get(error, 'status')
+  if (typeof status === 'number') return status
+  const statusCode = Reflect.get(error, 'statusCode')
+  if (typeof statusCode === 'number') return statusCode
+  return undefined
+}
+
 /** 4xx errors carry messages written for the client, like ValidationError. */
 export function isPublicError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false
-  const status = Reflect.get(error, 'status') ?? Reflect.get(error, 'statusCode')
-  return typeof status === 'number' && status >= 400 && status < 500
+  const status = getErrorStatus(error)
+  return status !== undefined && status >= 400 && status < 500
 }
 
 /** Message safe to send to the client: raw for public errors, redacted otherwise. */

@@ -91,7 +91,17 @@ GET /dashboard [server]
 └── rsc.serialize
 ```
 
-Each span includes standard HTTP attributes (`http.request.method`, `http.route`, `http.response.status_code`, `url.full`) following [OTel semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/). Errors are recorded with `recordException` and set the span status to ERROR. If your errors use [errore](https://errore.org) tagged errors, the stable fingerprint is propagated as an `error.fingerprint` attribute for consistent error grouping.
+A server action call adds an action span before the page renders again:
+
+```
+POST /settings [server]
+├── action - saveSettings
+├── layout - /
+├── page - /settings
+└── rsc.serialize
+```
+
+Each span includes standard HTTP attributes (`http.request.method`, `http.route`, `http.response.status_code`, `url.full`) following [OTel semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/). Errors thrown in handlers, loaders, layouts, pages and server actions are recorded with `recordException` and set the span status to ERROR, so you do not need to capture them yourself. Thrown Responses (`redirect()`, `notFound()`, `json()`) and errors with a 4xx `status` (like `ValidationError`) are expected answers and are not recorded. If your errors use [errore](https://errore.org) tagged errors, the stable fingerprint is propagated as an `error.fingerprint` attribute for consistent error grouping.
 
 ## Server Timing
 

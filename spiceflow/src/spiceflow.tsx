@@ -70,7 +70,7 @@ import {
   contextToHeaders,
 } from './react/errors.js'
 import { formatServerError } from './react/format-server-error.js'
-import { getClientErrorMessage, serializeErrorBody } from './sanitize-error.js'
+import { getClientErrorMessage, getErrorStatus, serializeErrorBody } from './sanitize-error.js'
 import {
   DEPLOYMENT_ID_HEADER,
   isDeploymentSkew,
@@ -225,6 +225,21 @@ async function formatResponseError(response: Response): Promise<string> {
 
 // Extracts useful headers from a Response, stripping representation
 // headers that don't belong on the Flight response.
+// The action span records the action's error, like loader and page spans do.
+// React's decodeAction binds the form data, so form actions are named "bound x".
+function runActionInSpan<T>({
+  tracer,
+  action,
+  run,
+}: {
+  tracer?: SpiceflowTracer
+  action: Function
+  run: () => Promise<T>
+}): Promise<T> {
+  const name = action.name.replace(/^bound /, '') || 'anonymous'
+  return withSpan(tracer, `action - ${name}`, {}, run)
+}
+
 function extractResponseHeaders(response: Response): Headers | undefined {
   const headers = new Headers(response.headers)
   headers.delete('content-type')
@@ -1571,10 +1586,12 @@ export class Spiceflow<
     request,
     context,
     onErrorHandlers,
+    tracer,
   }: {
     request: Request
     context: Partial<MiddlewareContext>
     onErrorHandlers: OnError[]
+    tracer?: SpiceflowTracer
   }): Promise<ReactActionState | Response> {
     const emptyState: ReactActionState = {
       actionError: undefined,
@@ -1633,9 +1650,11 @@ export class Spiceflow<
         const args = await decodeReply(body, { temporaryReferences })
         const action = await loadServerAction(actionId)
 
-        const rawReturnValue = await actionRequestStorage.run(consumedRequest, () =>
-          action.apply(null, args),
-        )
+        const rawReturnValue = await runActionInSpan({
+          tracer,
+          action,
+          run: () => actionRequestStorage.run(consumedRequest, () => action.apply(null, args)),
+        })
         // Response objects (e.g. from return json({...})) are not serializable
         // by React Flight. Unwrap them: parse the body as JSON if possible,
         // otherwise use the text body. Preserve response headers (set-cookie
@@ -1662,7 +1681,11 @@ export class Spiceflow<
         return emptyState
       }
 
-      const rawFormResult: unknown = await actionRequestStorage.run(consumedRequest, () => decodedAction())
+      const rawFormResult: unknown = await runActionInSpan({
+        tracer,
+        action: decodedAction,
+        run: () => actionRequestStorage.run(consumedRequest, () => decodedAction()),
+      })
       // Response objects aren't Flight-serializable. Unwrap before
       // decodeFormState so useActionState receives plain data.
       let formResult = rawFormResult
@@ -1840,6 +1863,7 @@ export class Spiceflow<
       request,
       context: baseContext,
       onErrorHandlers: actionHandlers,
+      tracer,
     })
     if (actionState instanceof Response) {
       return actionState
@@ -2907,8 +2931,8 @@ export class Spiceflow<
       throw err
     }
 
-    let status = err?.status ?? err?.statusCode ?? 500
-    if (typeof status !== 'number' || status < 100 || status > 599) {
+    let status = getErrorStatus(err) ?? 500
+    if (status < 100 || status > 599) {
       status = 500
     }
     return new Response(
