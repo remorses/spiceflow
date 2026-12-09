@@ -5,6 +5,7 @@ import { test, expect, vi } from 'vitest'
 
 let lastPayload: any
 let serverAction: Function | undefined
+let formAction: Function | undefined
 
 vi.mock('#rsc-runtime', () => ({
   __spiceflowVitestMode: false,
@@ -18,13 +19,14 @@ vi.mock('#rsc-runtime', () => ({
   },
   createTemporaryReferenceSet: () => ({}),
   decodeReply: async () => null,
-  decodeAction: async () => () => null,
+  decodeAction: async () => formAction ?? (() => null),
   decodeFormState: async () => undefined,
   loadServerAction: async () => serverAction,
 }))
 
 import { Spiceflow } from './spiceflow.tsx'
 import { redirect } from './react/errors.tsx'
+import { json, ValidationError } from './error.ts'
 import { createTestTracer } from './testing.ts'
 
 function makeContext() {
@@ -464,74 +466,66 @@ test('renderReact does not execute loader-only route sets', async () => {
   expect(ranLoader).toBe(false)
 })
 
-test('server action errors are recorded on the action span, except Responses and 4xx errors', async () => {
+test('server action errors are recorded on the action span, except Responses and ValidationError', async () => {
   const tracer = createTestTracer()
   const app = new Spiceflow({ tracer })
     .page('/', async () => null)
     .onError(() => {})
-  const callAction = async (action: Function) => {
-    serverAction = action
-    await app.handle(
-      new Request('http://localhost/?__rsc=id', { method: 'POST', body: '[]' }),
-    )
+  const actionSpans = async (request: Request) => {
+    tracer.clear()
+    await app.handle(request)
     return tracer.spans
       .filter((span) => span.name.startsWith('action'))
-      .map((span) => ({ name: span.name, status: span.status }))
+      .map((span) => `${span.name}: ${span.status?.message ?? 'not recorded'}`)
+  }
+  const callServer = (action: Function) => {
+    serverAction = action
+    return actionSpans(
+      new Request('http://localhost/?__rsc=id', { method: 'POST', body: '[]' }),
+    )
   }
 
-  expect(
-    await callAction(async function failingAction() {
+  expect([
+    ...(await callServer(async function failingAction() {
       throw new Error('boom')
-    }),
-  ).toMatchInlineSnapshot(`
-    [
-      {
-        "name": "action - failingAction",
-        "status": {
-          "code": 2,
-          "message": "boom",
-        },
-      },
-    ]
-  `)
-  tracer.clear()
-  expect(
-    await callAction(async function invalidAction() {
-      throw Object.assign(new Error('name is required'), { status: 400 })
-    }),
-  ).toMatchInlineSnapshot(`
-    [
-      {
-        "name": "action - invalidAction",
-        "status": undefined,
-      },
-    ]
-  `)
-  tracer.clear()
-  expect(
-    // better-auth APIError: string status, numeric statusCode
-    await callAction(async function unauthorizedAction() {
-      throw Object.assign(new Error('Unauthorized'), { status: 'UNAUTHORIZED', statusCode: 401 })
-    }),
-  ).toMatchInlineSnapshot(`
-    [
-      {
-        "name": "action - unauthorizedAction",
-        "status": undefined,
-      },
-    ]
-  `)
-  tracer.clear()
-  expect(
-    await callAction(async function redirectAction() {
+    })),
+    // upstream failures keep their 4xx status, they are still errors
+    ...(await callServer(async function upstreamAction() {
+      throw Object.assign(new Error('Invalid API key'), { statusCode: 401 })
+    })),
+    ...(await callServer(async function invalidAction() {
+      throw new ValidationError('name is required')
+    })),
+    ...(await callServer(async function messageAction() {
+      throw json({ message: 'Name taken' }, { status: 400 })
+    })),
+    ...(await callServer(async function redirectAction() {
       throw redirect('/done')
-    }),
-  ).toMatchInlineSnapshot(`
+    })),
+  ]).toMatchInlineSnapshot(`
     [
-      {
-        "name": "action - redirectAction",
-        "status": undefined,
-      },
+      "action - failingAction: boom",
+      "action - upstreamAction: Invalid API key",
+      "action - invalidAction: not recorded",
+      "action - messageAction: not recorded",
+      "action - redirectAction: not recorded",
     ]
   `)
+
+  // form submissions without JS: decodeAction binds the form data to an
+  // action that can already have bound args
+  async function save() {
+    throw new Error('form boom')
+  }
+  formAction = save.bind(null).bind(null)
+  expect(
+    await actionSpans(
+      new Request('http://localhost/', { method: 'POST', body: new FormData() }),
+    ),
+  ).toMatchInlineSnapshot(`
+    [
+      "action - save: form boom",
+    ]
+  `)
+  formAction = undefined
 })

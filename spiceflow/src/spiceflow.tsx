@@ -223,10 +223,8 @@ async function formatResponseError(response: Response): Promise<string> {
   }
 }
 
-// Extracts useful headers from a Response, stripping representation
-// headers that don't belong on the Flight response.
 // The action span records the action's error, like loader and page spans do.
-// React's decodeAction binds the form data, so form actions are named "bound x".
+// decodeAction binds the form data (and bound args bind again): "bound bound x".
 function runActionInSpan<T>({
   tracer,
   action,
@@ -236,10 +234,12 @@ function runActionInSpan<T>({
   action: Function
   run: () => Promise<T>
 }): Promise<T> {
-  const name = action.name.replace(/^bound /, '') || 'anonymous'
+  const name = action.name.replace(/^(bound )+/, '') || 'anonymous'
   return withSpan(tracer, `action - ${name}`, {}, run)
 }
 
+// Extracts useful headers from a Response, stripping representation
+// headers that don't belong on the Flight response.
 function extractResponseHeaders(response: Response): Headers | undefined {
   const headers = new Headers(response.headers)
   headers.delete('content-type')

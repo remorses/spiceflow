@@ -4,7 +4,7 @@
 //   import { trace } from '@opentelemetry/api'
 //   new Spiceflow({ tracer: trace.getTracer('my-app') })
 
-import { isPublicError } from './sanitize-error.js'
+import { ValidationError } from './error.js'
 
 // Matches @opentelemetry/api Span interface (subset we use)
 export interface SpiceflowSpanContext {
@@ -104,11 +104,11 @@ export async function withSpan<T>(
 }
 
 // Record an error on a span: sets status to ERROR, records the exception event,
-// and propagates errore fingerprint if available. Thrown Responses are control
-// flow (redirect, notFound, json) and 4xx errors are answers written for the
-// client (OTel: a 4xx is not a server error), so neither is recorded.
+// and propagates errore fingerprint if available. Thrown Responses (redirect,
+// notFound, json) are control flow and ValidationError is bad client input, so
+// neither is recorded. Other 4xx errors are, they can be upstream failures.
 export function recordError(span: SpiceflowSpan, error: unknown): void {
-  if (error instanceof Response || isPublicError(error)) return
+  if (error instanceof Response || error instanceof ValidationError) return
   if (error instanceof Error) {
     span.setAttribute(ATTR.ERROR_TYPE, error.name)
     span.setStatus({ code: STATUS_ERROR, message: error.message })

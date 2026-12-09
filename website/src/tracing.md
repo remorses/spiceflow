@@ -101,7 +101,7 @@ POST /settings [server]
 └── rsc.serialize
 ```
 
-Each span includes standard HTTP attributes (`http.request.method`, `http.route`, `http.response.status_code`, `url.full`) following [OTel semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/). Errors thrown in handlers, loaders, layouts, pages and server actions are recorded with `recordException` and set the span status to ERROR, so you do not need to capture them yourself. Thrown Responses (`redirect()`, `notFound()`, `json()`) and errors with a 4xx `status` (like `ValidationError`) are expected answers and are not recorded. If your errors use [errore](https://errore.org) tagged errors, the stable fingerprint is propagated as an `error.fingerprint` attribute for consistent error grouping.
+Each span includes standard HTTP attributes (`http.request.method`, `http.route`, `http.response.status_code`, `url.full`) following [OTel semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/). Errors thrown in handlers, loaders, layouts, pages and server actions are recorded with `recordException` and set the span status to ERROR, so you do not need to capture them yourself. Thrown Responses (`redirect()`, `notFound()`, `json()`) and `ValidationError` are expected answers and are not recorded. Other errors are recorded even with a 4xx `status`, because they are often failures of an upstream API. To show a message to the user from a server action, throw `json({ message: 'Name taken' }, { status: 400 })`. If your errors use [errore](https://errore.org) tagged errors, the stable fingerprint is propagated as an `error.fingerprint` attribute for consistent error grouping.
 
 ## Server Timing
 
