@@ -1,5 +1,16 @@
 # spiceflow
 
+## 1.26.0-rsc.23
+
+1. **Server action tracing.** With a tracer, client calls and HTML form submissions now run in an `action - <name>` span. Errors, including upstream 4xx failures, appear on traces. Thrown Responses and Spiceflow validation errors do not. Errors with a string `status` now use a numeric `statusCode` when available.
+2. **Node and RSC security fixes (#56).** Request paths can no longer replace the request host or redirect RSC documents off-site. Node bounds the static file cache and treats invalid paths as misses. MCP releases disconnected SSE sessions.
+3. **RSC dependency updates.** React 19.3.1 and `@vitejs/plugin-rsc` 0.5.38 bind encrypted closures to action IDs and exclude server function source from client sourcemaps. Older encrypted arguments no longer decrypt after deployment.
+4. **Action redirects** skip the current page’s loaders and render, so deleting a record before redirecting no longer causes a 404 on the old page.
+5. **Prerendering on Node and Vercel** now serves private build files after middleware runs. The response includes `x-spiceflow-prerendered: 1`.
+6. **Fewer initial JavaScript requests.** React and the client runtime share a framework chunk. Use `clientChunks({ id }) { if (id.includes('/components/mermaid')) return 'mermaid' }` in the Vite plugin options to split out a heavy component.
+7. **TypeScript** preserves loader return unions and accepts absolute HTTP and HTTPS URLs in typed links and `router.push`.
+8. **SSR disconnects** no longer crash streaming or report aborted requests as application errors.
+
 ## 1.26.0-rsc.22
 
 1. **`vite build` on Cloudflare no longer hangs after prerendering** — with remote bindings like `ai` in `wrangler.jsonc`, the build used to print `prerendered N static routes` and then never exit. The prerender step now runs the built Worker with only the Cloudflare plugin and local bindings, so no remote proxy session is opened and your other Vite plugins do not run again. Remote-only bindings like `AI` still exist but throw if a prerendered page calls them.
