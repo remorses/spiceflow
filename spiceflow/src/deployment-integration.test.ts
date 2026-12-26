@@ -105,3 +105,50 @@ test('server action with matching deployment id executes', async () => {
   expect(res.status).not.toBe(409)
   expect(await res.text()).toContain('action-result')
 })
+
+test('action POST with an unparseable form body is a 400 and skips onError', async () => {
+  const errors: unknown[] = []
+  const app = new Spiceflow()
+    .onError(({ error }) => {
+      errors.push(error)
+    })
+    .page('/page', () => 'ok')
+  const post = ({ path, contentType }: { path: string; contentType: string }) =>
+    app.handle(
+      new Request(`http://localhost${path}`, {
+        method: 'POST',
+        headers: { 'content-type': contentType },
+        body: 'x',
+      }),
+    )
+
+  const responses = await Promise.all([
+    post({ path: '/page', contentType: 'multipart/form-data' }),
+    post({ path: '/page', contentType: 'multipart/form-data; boundary=abc' }),
+    post({ path: '/page', contentType: 'application/json' }),
+    post({ path: '/page?__rsc=action-id', contentType: 'multipart/form-data' }),
+  ])
+
+  expect(responses.map((res) => res.status)).toEqual([400, 400, 400, 400])
+  expect(errors).toEqual([])
+})
+
+test('action body already read by middleware still reaches onError', async () => {
+  const errors: unknown[] = []
+  await new Spiceflow()
+    .onError(({ error }) => {
+      errors.push(error)
+    })
+    .use(async ({ request }) => {
+      await request.text()
+    })
+    .page('/page', () => 'ok')
+    .handle(
+      new Request('http://localhost/page', {
+        method: 'POST',
+        body: new URLSearchParams({ a: '1' }),
+      }),
+    )
+
+  expect(errors).toHaveLength(1)
+})

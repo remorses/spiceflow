@@ -238,6 +238,15 @@ function runActionInSpan<T>({
   return withSpan(tracer, `action - ${name}`, {}, run)
 }
 
+// A body that does not parse is a client mistake (often a bot): 400, no onError.
+async function readActionFormData(request: Request): Promise<FormData | Response> {
+  // Already read by middleware: an app bug, so let it throw and reach onError.
+  if (request.bodyUsed) return request.formData()
+  return request
+    .formData()
+    .catch(() => new Response('Bad Request: invalid form body', { status: 400 }))
+}
+
 // Extracts useful headers from a Response, stripping representation
 // headers that don't belong on the Flight response.
 function extractResponseHeaders(response: Response): Headers | undefined {
@@ -1645,8 +1654,9 @@ export class Spiceflow<
         const temporaryReferences = createTemporaryReferenceSet()
         const contentType = request.headers.get('content-type')
         const body = contentType?.startsWith('multipart/form-data')
-          ? await request.formData()
+          ? await readActionFormData(request)
           : await request.text()
+        if (body instanceof Response) return body
         const args = await decodeReply(body, { temporaryReferences })
         const action = await loadServerAction(actionId)
 
@@ -1675,7 +1685,8 @@ export class Spiceflow<
         }
       }
 
-      const formData = await request.formData()
+      const formData = await readActionFormData(request)
+      if (formData instanceof Response) return formData
       const decodedAction = await decodeAction(formData)
       if (typeof decodedAction !== 'function') {
         return emptyState
