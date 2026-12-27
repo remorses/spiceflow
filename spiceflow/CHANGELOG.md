@@ -1,5 +1,10 @@
 # spiceflow
 
+## 1.26.0-rsc.24
+
+1. **Client disconnects during page rendering** no longer count as errors. When a visitor leaves before the page is ready, the request ends with status 499, `onError` is not called, and the `ssr.render` span records no exception. Before, React could wrap the disconnect in a generic `An error occurred in the Server Components render` error that was reported as a 500.
+2. **Invalid form bodies return 400.** A POST to a page with a body that is not a valid form, like a bot sending `multipart/form-data` without a boundary, no longer calls `onError` and returns 500.
+
 ## 1.26.0-rsc.23
 
 1. **Server action tracing.** With a tracer, client calls and HTML form submissions now run in an `action - <name>` span. Errors, including upstream 4xx failures, appear on traces. Thrown Responses and Spiceflow validation errors do not. Errors with a string `status` now use a numeric `statusCode` when available.
