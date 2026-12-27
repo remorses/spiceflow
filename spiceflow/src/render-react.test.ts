@@ -6,6 +6,13 @@ import { test, expect, vi } from 'vitest'
 let lastPayload: any
 let serverAction: Function | undefined
 let formAction: Function | undefined
+let renderSsr: ((flight: Response, request: Request) => Promise<Response>) | null = null
+
+vi.mock('#handle-ssr', () => ({
+  get renderSsr() {
+    return renderSsr
+  },
+}))
 
 vi.mock('#rsc-runtime', () => ({
   __spiceflowVitestMode: false,
@@ -528,4 +535,30 @@ test('server action errors are recorded on the action span, except Responses and
     ]
   `)
   formAction = undefined
+})
+
+test('SSR failure after a client disconnect is a 499, not an app error', async () => {
+  const run = async ({ disconnect }: { disconnect: boolean }) => {
+    const client = new AbortController()
+    renderSsr = async () => {
+      if (disconnect) client.abort()
+      // React wraps the abort in a generic error in production builds.
+      throw new Error('An error occurred in the Server Components render.')
+    }
+    const errors: string[] = []
+    const tracer = createTestTracer()
+    const res = await new Spiceflow({ tracer })
+      .onError(({ error }) => {
+        errors.push(error.message)
+        return new Response('failed', { status: 500 })
+      })
+      .page('/page', () => 'ok')
+      .handle(new Request('http://localhost/page', { signal: client.signal }))
+    renderSsr = null
+    const span = tracer.spans.find((x) => x.name === 'ssr.render')
+    return { status: res.status, onError: errors.length, spanStatus: span?.status?.code }
+  }
+
+  expect(await run({ disconnect: true })).toEqual({ status: 499, onError: 0, spanStatus: undefined })
+  expect(await run({ disconnect: false })).toEqual({ status: 500, onError: 1, spanStatus: 2 })
 })

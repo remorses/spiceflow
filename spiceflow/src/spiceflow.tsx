@@ -2618,11 +2618,20 @@ export class Spiceflow<
               renderSsr &&
               res.headers.get('content-type')?.startsWith('text/x-component')
             ) {
+              const flightResponse = res
+              const render = async () => {
+                try {
+                  return await renderSsr!(flightResponse, request)
+                } catch (error) {
+                  // The client left, so the render was aborted. React can report
+                  // this as a generic error, so check the signal, not the error.
+                  if (request.signal.aborted) return new Response(null, { status: 499 })
+                  throw error
+                }
+              }
               res = tracer
-                ? await withSpan(tracer, 'ssr.render', {}, () =>
-                    renderSsr!(res, request),
-                  )
-                : await renderSsr(res, request)
+                ? await withSpan(tracer, 'ssr.render', {}, render)
+                : await render()
             }
             return res
           },

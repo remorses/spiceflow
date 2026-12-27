@@ -10,7 +10,7 @@ export async function renderSsr(
   // stale render). Prevents orphaned promises that trigger workerd's
   // "hanging Promise was canceled" error on Cloudflare Workers.
   if (request.signal?.aborted) {
-    return new Response('Request aborted', { status: 503 })
+    return new Response(null, { status: 499 })
   }
   const mod = await import.meta.viteRsc.loadModule<
     typeof import('./entry.ssr.js')
