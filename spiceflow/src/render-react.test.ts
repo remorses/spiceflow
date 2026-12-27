@@ -31,6 +31,7 @@ vi.mock('#rsc-runtime', () => ({
   loadServerAction: async () => serverAction,
 }))
 
+import { getActionRequest } from './action-context.ts'
 import { Spiceflow } from './spiceflow.tsx'
 import { redirect } from './react/errors.tsx'
 import { json, ValidationError } from './error.ts'
@@ -535,6 +536,79 @@ test('server action errors are recorded on the action span, except Responses and
     ]
   `)
   formAction = undefined
+})
+
+test('pages, layouts, loaders and actions see the document URL, middleware sees __rsc', async () => {
+  const seen: Record<string, unknown> = {}
+  const record = (name: string) => ({ request, query }: any) => {
+    seen[name] = [request.url, request.parsedUrl.search, JSON.stringify(query)]
+    return {}
+  }
+  const app = new Spiceflow()
+    .use(async ({ request }, next) => {
+      const before = request.url
+      const response = await next()
+      // cache middlewares build their key from the URL: it must not change after next()
+      expect(request.url).toBe(before)
+      seen.middleware = before
+      return response
+    })
+    .loader('/*', record('loader'))
+    .layout('/*', record('layout'))
+    .page('/consent', record('page'))
+  serverAction = async () => {
+    seen.action = getActionRequest().url
+  }
+
+  // sig has characters that must survive, repeated keys must keep their order
+  const search = 'p=b&p=a&sig=x%2By%3D'
+  await app.handle(new Request(`http://localhost/consent.rsc?${search}&__rsc=`))
+  const navigation = { ...seen }
+  await app.handle(
+    new Request(`http://localhost/consent?${search}&__rsc=id`, { method: 'POST', body: '[]' }),
+  )
+
+  expect({ navigation, action: seen }).toMatchInlineSnapshot(`
+    {
+      "action": {
+        "action": "http://localhost/consent?p=b&p=a&sig=x%2By%3D",
+        "layout": [
+          "http://localhost/consent?p=b&p=a&sig=x%2By%3D",
+          "?p=b&p=a&sig=x%2By%3D",
+          "{"p":["b","a"],"sig":"x+y="}",
+        ],
+        "loader": [
+          "http://localhost/consent?p=b&p=a&sig=x%2By%3D",
+          "?p=b&p=a&sig=x%2By%3D",
+          "{"p":["b","a"],"sig":"x+y="}",
+        ],
+        "middleware": "http://localhost/consent?p=b&p=a&sig=x%2By%3D&__rsc=id",
+        "page": [
+          "http://localhost/consent?p=b&p=a&sig=x%2By%3D",
+          "?p=b&p=a&sig=x%2By%3D",
+          "{"p":["b","a"],"sig":"x+y="}",
+        ],
+      },
+      "navigation": {
+        "layout": [
+          "http://localhost/consent?p=b&p=a&sig=x%2By%3D",
+          "?p=b&p=a&sig=x%2By%3D",
+          "{"p":["b","a"],"sig":"x+y="}",
+        ],
+        "loader": [
+          "http://localhost/consent?p=b&p=a&sig=x%2By%3D",
+          "?p=b&p=a&sig=x%2By%3D",
+          "{"p":["b","a"],"sig":"x+y="}",
+        ],
+        "middleware": "http://localhost/consent?p=b&p=a&sig=x%2By%3D&__rsc=",
+        "page": [
+          "http://localhost/consent?p=b&p=a&sig=x%2By%3D",
+          "?p=b&p=a&sig=x%2By%3D",
+          "{"p":["b","a"],"sig":"x+y="}",
+        ],
+      },
+    }
+  `)
 })
 
 test('SSR failure after a client disconnect is a 499, not an app error', async () => {

@@ -115,6 +115,8 @@ The `request` object in every handler and middleware is a `SpiceflowRequest`, wh
 - **`request.json()` / `request.formData()`** — parse and validate the body against the route schema in one step, returning typed data instead of `any`
 - **`request.originalUrl`** — the raw transport URL before Spiceflow normalizes `.rsc` pathnames
 
+Client navigations and server actions add a `__rsc` query param to the request. Pages, layouts, loaders and server actions never see it: their `request.url` and `query` match the address bar, so you can sign the query or put it in a login redirect. **Middleware** and API routes do see it, because a cache key must separate Flight responses from HTML.
+
 </details>
 
 ### Response Schema

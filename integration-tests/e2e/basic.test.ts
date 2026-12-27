@@ -2570,7 +2570,7 @@ test.describe("server actions", () => {
 		const result = JSON.parse(raw!);
 		expect(result.method).toBe("POST");
 		expect(result.hasSignal).toBe(true);
-		expect(result.url).toContain("__rsc=");
+		expect(new URL(result.url).search).toBe("");
 	});
 
 	test("getActionRequest body is not locked after spiceflow consumes it", async ({

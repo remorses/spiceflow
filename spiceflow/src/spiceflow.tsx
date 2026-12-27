@@ -1644,7 +1644,7 @@ export class Spiceflow<
       // getActionRequest() returns a request whose body won't throw
       // "ReadableStream has been locked" if the action reads it (e.g.
       // to forward the request to an auth handler that only needs headers).
-      const consumedRequest = new Request(request.url, {
+      const consumedRequest = new Request(stripRscUrl(url), {
         method: request.method,
         headers: request.headers,
         signal: request.signal,
@@ -1816,7 +1816,7 @@ export class Spiceflow<
     reactRoutes,
     tracer,
   }: {
-    request: Request
+    request: SpiceflowRequest
     context: SpiceflowContext<any, any, any>
     reactRoutes: ReactMatchedRoute[]
     tracer?: SpiceflowTracer
@@ -1858,8 +1858,11 @@ export class Spiceflow<
       context.query = { ...raw, ...validated }
     }
     let baseResponse: ContextResponse | undefined
+    const { __rsc, ...query } = context.query
     const baseContext: SpiceflowContext<any, any, any> = {
       ...context,
+      request: withoutRscParam(request),
+      query,
       get response() {
         return (baseResponse ??= createContextResponse())
       },
@@ -3523,8 +3526,9 @@ export class SpiceflowRequest<T = any> extends Request {
    * App-facing request URL.
    *
    * For RSC transport requests, Spiceflow strips the `.rsc` pathname suffix before
-   * user handlers run, but intentionally keeps the `__rsc` query param so middleware
-   * and static serving can still detect Flight requests.
+   * user handlers run. Middleware and API routes still see the `__rsc` query param, so
+   * a cache key made from the URL separates Flight from HTML. Pages, layouts, loaders
+   * and server actions get a request without it, see `withoutRscParam`.
    */
   override get url(): string {
     return this._urlOverride ?? super.url
@@ -3555,6 +3559,23 @@ export class SpiceflowRequest<T = any> extends Request {
     })
     return this.jsonPromise
   }
+}
+
+/**
+ * Request for pages, layouts, loaders and server actions. Their URL is the one in the
+ * address bar, so it can be signed, compared or put in a redirect. A copy, because
+ * middleware shares the original. Without body: a POST body was read by the action.
+ */
+function withoutRscParam(request: SpiceflowRequest): SpiceflowRequest {
+  const url = new URL(request.url)
+  if (!isRscRequest(url)) return request
+  return new SpiceflowRequest(stripRscUrl(url), {
+    method: request.method,
+    headers: request.headers,
+    signal: request.signal,
+    // Cloudflare's request.cf is not copied from headers
+    ...('cf' in request && { cf: request.cf }),
+  })
 }
 
 /** cors() wraps the whole chain, so errors thrown by middlewares registered before it still get CORS headers. */
