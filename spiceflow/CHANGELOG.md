@@ -1,5 +1,9 @@
 # spiceflow
 
+## 1.26.0-rsc.25
+
+1. **Pages see the address bar URL.** In pages, layouts, loaders and server actions, `request.url`, `request.parsedUrl` and `query` no longer contain the internal `__rsc` param. A signed query or a login `callbackURL` built from them stays valid after a server action or a client navigation. Middleware and API routes still see `__rsc`, so cache keys made from the URL keep Flight and HTML responses apart.
+
 ## 1.26.0-rsc.24
 
 1. **Client disconnects during page rendering** no longer count as errors. When a visitor leaves before the page is ready, the request ends with status 499, `onError` is not called, and the `ssr.render` span records no exception. Before, React could wrap the disconnect in a generic `An error occurred in the Server Components render` error that was reported as a 500.
