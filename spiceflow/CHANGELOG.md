@@ -1,5 +1,31 @@
 # spiceflow
 
+## 1.26.0-rsc.26
+
+1. **Pages keep working during and after Cloudflare deploys.** Bind a KV namespace as `SPICEFLOW_ASSETS_KV` and `vite build` uploads the hashed files under `/assets/` before `wrangler deploy`. When the live version does not have a file (the two minutes a deploy takes to spread, or a tab left open across a deploy), the Worker serves it from KV. Files expire one year after the last build that contained them. Spiceflow never creates the namespace: a binding without `id` fails the build with the command to run.
+
+   ```jsonc
+   // wrangler.jsonc
+   {
+     "kv_namespaces": [{ "binding": "SPICEFLOW_ASSETS_KV", "id": "<namespace id>" }],
+   }
+   ```
+
+   Setup, cost and environments: https://getspiceflow.com/cloudflare-assets
+2. **Failed JS and CSS loads recover on every host.** An inline script at the start of `<head>` reloads the page when a stylesheet, script, module preload, image, the client entry or a client component fails to load, at most 5 times per tab in 3 minutes. A page with a missing stylesheet stays hidden until the reload. Without an asset store, a missing `/assets/` file first gets a short `307` retry to the same URL. Soft navigations and server actions that reach an older server retry instead of loading the old page.
+3. **`AssetLoadError` in `.onError()`.** Every failed load is reported to the server, also when the reload fixed the page or the client entry never ran:
+
+   ```ts
+   import { AssetLoadError, Spiceflow } from 'spiceflow'
+
+   export const app = new Spiceflow().onError(({ error }) => {
+     if (error instanceof AssetLoadError) {
+       // error.action: 'reload' | 'gave-up', error.failures: [{ url, kind }]
+       captureException(error)
+     }
+   })
+   ```
+
 ## 1.26.0-rsc.25
 
 1. **Pages see the address bar URL.** In pages, layouts, loaders and server actions, `request.url`, `request.parsedUrl` and `query` no longer contain the internal `__rsc` param. A signed query or a login `callbackURL` built from them stays valid after a server action or a client navigation. Middleware and API routes still see `__rsc`, so cache keys made from the URL keep Flight and HTML responses apart.
