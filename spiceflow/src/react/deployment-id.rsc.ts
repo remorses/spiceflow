@@ -27,6 +27,22 @@ export async function getPrerenderToken(): Promise<string> {
   return prerenderTokenPromise
 }
 
+let assetsPrefixPromise: Promise<string> | undefined
+
+/** `/assets/` below the Vite base, where hashed client files live. Empty in dev. */
+export async function getAssetsPrefix(): Promise<string> {
+  assetsPrefixPromise ??= (async () => {
+    if (import.meta.hot) return ''
+    try {
+      const { assetsPrefix } = await import('virtual:spiceflow-deployment-id')
+      return assetsPrefix ?? ''
+    } catch {
+      return ''
+    }
+  })()
+  return assetsPrefixPromise
+}
+
 async function loadRuntimeDeploymentId(): Promise<string> {
   if (import.meta.hot) return ''
   try {

@@ -13,6 +13,7 @@ export type {
 export type { ContextResponse, SpiceflowContext } from './context.js'
 export type { MergedLoaderData, AllLoaderData } from './types.js'
 export { ValidationError, json, type TypedResponse } from './error.js'
+export { AssetLoadError, type AssetFailure } from './react/asset-recovery.js'
 export type {
   SpiceflowTracer,
   SpiceflowSpan,

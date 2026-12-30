@@ -98,6 +98,19 @@ vite build && wrangler deploy
 
 Without `CLOUDFLARE_ENV=preview`, the generated `dist/rsc/wrangler.json` will contain the top-level config (production name, routes, KV namespaces, etc.) and `--env preview` will be ignored at deploy time.
 
+## Assets Across Deploys
+
+Workers Assets serves only the files of the live version, and a deploy takes about two minutes to reach every location. Pages loaded in that window, and tabs left open, ask for JS and CSS files that are gone. Bind a KV namespace as `SPICEFLOW_ASSETS_KV` and `vite build` keeps every build's files there:
+
+```jsonc
+// wrangler.jsonc
+{
+  "kv_namespaces": [{ "binding": "SPICEFLOW_ASSETS_KV", "id": "<namespace id>" }],
+}
+```
+
+Setup, cost and environments: [Keep assets across Cloudflare deploys](/cloudflare-assets).
+
 ## Bindings
 
 The simplest way to read bindings is to import `env` directly from `cloudflare:workers`. Run `wrangler types` after changing `wrangler.jsonc` so Wrangler regenerates `worker-configuration.d.ts` — that gives `env` a type-safe `Env` shape automatically.

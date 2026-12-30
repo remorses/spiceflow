@@ -9,3 +9,7 @@ export async function getDeploymentId(): Promise<string> {
 export async function getPrerenderToken(): Promise<string> {
   return ''
 }
+
+export async function getAssetsPrefix(): Promise<string> {
+  return ''
+}

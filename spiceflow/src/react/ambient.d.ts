@@ -24,6 +24,8 @@ declare module 'virtual:spiceflow-deployment-id' {
   export default deploymentId
   /** Random per build; unlocks the prerender routes endpoint during `vite build`. */
   export const prerenderToken: string | undefined
+  /** `/assets/` below the Vite base: where hashed client build files live. */
+  export const assetsPrefix: string | undefined
 }
 
 declare module 'virtual:spiceflow-dirs' {

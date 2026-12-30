@@ -46,6 +46,7 @@ import {
   DEPLOYMENT_ID_HEADER,
   getDocumentPath,
   isDeploymentSkew,
+  isServerBehind,
   readClientDeploymentId,
   recoveryReload,
   wrapRequireWithFallback,
@@ -200,11 +201,17 @@ function never() {
   return new Promise<never>(() => undefined)
 }
 
+// While a deploy spreads, a request of a new page can reach a server that still
+// runs the previous build. That server skips the work (204), so asking again
+// soon is safe and reaches the new build instead of reloading the page.
+const BEHIND_SERVER_RETRY_DELAYS_MS = [250, 500, 1000, 2000]
+
 async function fetchFlightResponse(args: {
   url: URL
   init?: RequestInit
   kind: 'navigation' | 'action'
-}) {
+  attempt?: number
+}): Promise<Response> {
   const clientDeploymentId = readClientDeploymentId()
   const headers = new Headers(args.init?.headers)
   // Let the server short-circuit actions before running new-deploy code
@@ -218,14 +225,28 @@ async function fetchFlightResponse(args: {
     cache: 'no-store',
   })
 
-  // New deploy live while this tab still has the old client bootstrap.
-  // Hard-reload the target document URL so we never import deleted chunks.
-  if (
-    isDeploymentSkew({
-      clientDeploymentId,
-      serverDeploymentId: response.headers.get(DEPLOYMENT_ID_HEADER),
-    })
-  ) {
+  const serverDeploymentId = response.headers.get(DEPLOYMENT_ID_HEADER)
+  if (isDeploymentSkew({ clientDeploymentId, serverDeploymentId })) {
+    const attempt = args.attempt ?? 0
+    if (
+      attempt < BEHIND_SERVER_RETRY_DELAYS_MS.length &&
+      isServerBehind({ clientDeploymentId, serverDeploymentId })
+    ) {
+      const delay = BEHIND_SERVER_RETRY_DELAYS_MS[attempt]
+      await response.body?.cancel()
+      const signal = args.init?.signal
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, delay)
+        signal?.addEventListener('abort', () => {
+          clearTimeout(timer)
+          resolve()
+        })
+      })
+      signal?.throwIfAborted()
+      return fetchFlightResponse({ ...args, attempt: attempt + 1 })
+    }
+    // New deploy live while this tab still has the old client bootstrap.
+    // Hard-reload the target document URL so we never import deleted chunks.
     hardNavigate(getDocumentPath(args.url))
     return never()
   }

@@ -9,6 +9,7 @@ import {
   getDocumentLocationFromResponse,
   getDocumentPath,
   isDeploymentSkew,
+  isServerBehind,
   readClientDeploymentId,
   wrapRequireWithFallback,
 } from './deployment.js'
@@ -61,6 +62,19 @@ describe('isDeploymentSkew', () => {
 
   test('true when both present and differ', () => {
     expect(isDeploymentSkew({ clientDeploymentId: 'old', serverDeploymentId: 'new' })).toBe(true)
+  })
+})
+
+describe('isServerBehind', () => {
+  test('compares build times of deployment ids', () => {
+    const older = `${(1798632434887).toString(36)}-aaaaaaaa`
+    const newer = `${(1798632581689).toString(36)}-bbbbbbbb`
+    expect([
+      isServerBehind({ clientDeploymentId: newer, serverDeploymentId: older }),
+      isServerBehind({ clientDeploymentId: older, serverDeploymentId: newer }),
+      isServerBehind({ clientDeploymentId: newer, serverDeploymentId: null }),
+      isServerBehind({ clientDeploymentId: 'not-an-id!', serverDeploymentId: older }),
+    ]).toEqual([true, false, false, false])
   })
 })
 

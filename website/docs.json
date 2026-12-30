@@ -74,6 +74,7 @@
         "icon": "lucide:cloud-upload",
         "pages": [
           "cloudflare",
+          "cloudflare-assets",
           "service-bindings",
           "docker",
           "deployment-skew"
@@ -84,6 +85,7 @@
   "knownPaths": ["/docs/use-client-trap"],
   "redirects": [
     { "source": "/docs/cloudflare.md", "destination": "/cloudflare" },
+    { "source": "/docs/cloudflare-assets.md", "destination": "/cloudflare-assets" },
     { "source": "/docs/comparisons.md", "destination": "/comparisons" },
     { "source": "/docs/custom-serialization.md", "destination": "/custom-serialization" },
     { "source": "/docs/deployment-skew.md", "destination": "/deployment-skew" },

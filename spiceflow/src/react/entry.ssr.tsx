@@ -28,24 +28,31 @@ import { getClientErrorMessage } from '../sanitize-error.js'
 import { injectRSCPayload } from './transform.js'
 import { createRouterContextData } from '../router-context.js'
 import { deploymentIdBootstrapPrefix, RENDER_MODE_HEADER } from './deployment.js'
+import { ASSET_ERROR_PATH, assetGuardScript, wrapBootstrapScript } from './asset-recovery.js'
+import { getBasePath } from '../base-path.js'
 
 const verboseLogs = process.env.SPICEFLOW_VERBOSE === '1'
 
-let deploymentIdPromise: Promise<string> | undefined
+type BuildInfo = { deploymentId: string; assetsPrefix: string }
 
-function getBootstrapDeploymentId(): Promise<string> {
-  const load = async () => {
-    if (import.meta.hot) return ''
+let buildInfoPromise: Promise<BuildInfo> | undefined
+
+function getBuildInfo(): Promise<BuildInfo> {
+  const load = async (): Promise<BuildInfo> => {
+    if (import.meta.hot) return { deploymentId: '', assetsPrefix: '' }
     try {
-      const { default: id } = await import('virtual:spiceflow-deployment-id')
-      return typeof id === 'string' ? id : ''
+      const { default: id, assetsPrefix } = await import('virtual:spiceflow-deployment-id')
+      return {
+        deploymentId: typeof id === 'string' ? id : '',
+        assetsPrefix: typeof assetsPrefix === 'string' ? assetsPrefix : '',
+      }
     } catch {
-      return ''
+      return { deploymentId: '', assetsPrefix: '' }
     }
   }
   if (import.meta.hot) return load()
-  deploymentIdPromise ??= load()
-  return deploymentIdPromise
+  buildInfoPromise ??= load()
+  return buildInfoPromise
 }
 
 const importMapPromise = import('virtual:spiceflow-import-map')
@@ -118,15 +125,26 @@ export async function renderHtml({
     ? flightForSsrOrForm.tee()
     : [undefined, flightForSsrOrForm]
 
-  const [rawBootstrapScriptContent, importMap, deploymentId] = await Promise.all([
+  const [rawBootstrapScriptContent, importMap, { deploymentId, assetsPrefix }] = await Promise.all([
     getBootstrapScriptContent(),
     importMapPromise,
-    getBootstrapDeploymentId(),
+    getBuildInfo(),
   ])
+  // Production builds recover from hashed files that fail to load (asset-recovery.ts):
+  // a guard script at the start of <head>, and the client entry import reports to it.
+  const recover = !!deploymentId && !!assetsPrefix
   // Stamp the build deployment id before the client entry runs so soft
   // navigations can detect a new deploy and hard-reload (see entry.client).
   const bootstrapScriptContent =
-    deploymentIdBootstrapPrefix(deploymentId) + rawBootstrapScriptContent
+    deploymentIdBootstrapPrefix(deploymentId) +
+    (recover ? wrapBootstrapScript(rawBootstrapScriptContent) : rawBootstrapScriptContent)
+  const headHtml = recover
+    ? `<script>${assetGuardScript({
+        assetsPrefix,
+        reportPath: getBasePath() + ASSET_ERROR_PATH,
+        deploymentId,
+      })}</script>`
+    : ''
   const { importMapJson, modulePreloadUrls } = importMap
 
   // Keep the first SSR-side createFromReadableStream call inside ReactDOMServer
@@ -347,6 +365,7 @@ export async function renderHtml({
         // injectRSCPayload transform still handles modulepreload links
         // as a performance optimization when <head> is present.
         modulePreloadUrls,
+        headHtml,
       }),
     ),
     {

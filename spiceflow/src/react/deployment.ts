@@ -35,6 +35,9 @@ export const RENDER_MODE_HEADER = 'x-react-server-render-mode'
 /** Global set by the SSR bootstrap script before the client entry loads. */
 export const CLIENT_DEPLOYMENT_ID_GLOBAL = '__SPICEFLOW_DEPLOYMENT_ID__'
 
+/** Global the head guard script defines (asset-recovery.ts). Returns true when the page reloads. */
+export const ASSET_FAILED_GLOBAL = '__spiceflow_asset_failed'
+
 export function stripRscUrl(url: URL) {
   const next = new URL(url.href)
   if (next.pathname.endsWith('/index.rsc')) {
@@ -106,6 +109,27 @@ export function isDeploymentSkew(args: {
   return client !== server
 }
 
+/** Build time in ms encoded in a deployment id (`<base36 ms>-<random>`), NaN if none. */
+export function deploymentBuildTime(deploymentId: string): number {
+  const match = /^([0-9a-z]{8,})-/.exec(deploymentId)
+  return match ? parseInt(match[1]!, 36) : NaN
+}
+
+/**
+ * True when the server answering is an older build than this page. While a
+ * deploy spreads, a request of the new page can reach a server that still runs
+ * the previous build: retrying soon reaches the new one.
+ */
+export function isServerBehind(args: {
+  clientDeploymentId: string
+  serverDeploymentId: string | null
+}): boolean {
+  return (
+    deploymentBuildTime(args.serverDeploymentId?.trim() || '') <
+    deploymentBuildTime(args.clientDeploymentId)
+  )
+}
+
 /**
  * Inline script prefix that stamps the deployment id on `globalThis` before
  * the client entry module runs. Empty string when id is unavailable (dev).
@@ -160,35 +184,16 @@ export function wrapRequireWithFallback(
   }
 }
 
-// Production-only recovery: hard-reload on missing client refs (stale JS after
-// deploy). Uses sessionStorage to prevent infinite loops (60s window keyed by
-// deployment + module ID).
-const RECOVERY_STORAGE_KEY = '__spiceflow_module_recovery__'
-const RECOVERY_WINDOW_MS = 60_000
-
-export function recoveryReload(id: string, cleanId: string, err: unknown): Promise<never> {
-  const deploymentId = readClientDeploymentId()
-  const recoveryId = `${deploymentId}:${cleanId}`
-
-  let canReload = false
-  try {
-    const recovered = JSON.parse(
-      sessionStorage.getItem(RECOVERY_STORAGE_KEY) || '{}',
-    )
-    const recoveredAt = Number(recovered[recoveryId])
-    if (!recoveredAt || Date.now() - recoveredAt >= RECOVERY_WINDOW_MS) {
-      recovered[recoveryId] = Date.now()
-      sessionStorage.setItem(RECOVERY_STORAGE_KEY, JSON.stringify(recovered))
-      canReload = true
-    }
-  } catch {
-    // Storage unavailable — don't reload to avoid infinite loop
-  }
-
-  if (!canReload) throw err
-
-  console.error('[spiceflow] Client module missing, reloading:', id, err)
-  globalThis.location.replace(globalThis.location.href)
-  // Never resolves — page is reloading
+// Production-only recovery for a client reference whose chunk failed to load
+// (stale tab after a deploy, or two builds serving traffic during one). The
+// head guard script reports it and reloads the page within its reload budget.
+export function recoveryReload(_id: string, cleanId: string, err: unknown): Promise<never> {
+  const failed = Reflect.get(globalThis, ASSET_FAILED_GLOBAL)
+  if (typeof failed !== 'function') throw err
+  // Chrome and Firefox name the failed module URL; Safari does not.
+  const url = String(err instanceof Error ? err.message : err).match(/https?:\/\/\S+/)?.[0]
+  const reloading = url ? failed(url, 'script') : failed(cleanId, 'client-ref')
+  if (!reloading) throw err
+  // Never resolves: the page reloads
   return new Promise<never>(() => {})
 }

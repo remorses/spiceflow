@@ -39,6 +39,7 @@ Before touching code for a feature, fetch its doc in full. One page per branch:
 | Securing actions and routes | https://getspiceflow.com/security.md |
 | Migrating from Remix / React Router | https://getspiceflow.com/migrate-from-remix.md |
 | Cloudflare Workers (setup, bindings, KV caching, edge cache) | https://getspiceflow.com/cloudflare.md |
+| Cloudflare deploys break pages (missing JS/CSS, `Failed to fetch dynamically imported module`), `SPICEFLOW_ASSETS_KV` asset store | https://getspiceflow.com/cloudflare-assets.md |
 | Deploy skew, cross-deployment behavior | https://getspiceflow.com/deployment-skew.md |
 | Service bindings | https://getspiceflow.com/service-bindings.md |
 | Docker | https://getspiceflow.com/docker.md |

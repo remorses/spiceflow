@@ -37,16 +37,36 @@ function findSequence(haystack: Uint8Array, needle: Uint8Array): number {
 }
 
 // Must be injected before modulepreload links that use bare specifiers.
-const headOpenBytes = encoder.encode('<head>')
+const headTagBytes = encoder.encode('<head')
+const GREATER_THAN = 0x3e
+
+// Start of the `<head>` open tag, also with attributes (`<head data-theme="x">`),
+// not `<header>`. -1 when the tag is not complete in this chunk.
+function findHeadOpen(chunk: Uint8Array): number {
+  let from = 0
+  while (true) {
+    const index = findSequence(chunk.subarray(from), headTagBytes)
+    if (index < 0) return -1
+    const start = from + index
+    const next = chunk[start + headTagBytes.length]
+    if (next === GREATER_THAN || next === 0x20 || next === 0x09 || next === 0x0a) {
+      return chunk.indexOf(GREATER_THAN, start) >= 0 ? start : -1
+    }
+    from = start + headTagBytes.length
+  }
+}
 
 export function injectRSCPayload({
   rscStream,
   importMapJson,
   modulePreloadUrls = [],
+  headHtml = '',
 }: {
   rscStream?: ReadableStream<Uint8Array>
   importMapJson?: string
   modulePreloadUrls?: string[]
+  /** Trusted HTML placed right after `<head>`, before every other head resource. */
+  headHtml?: string
 }) {
   let resolveFlightDataPromise: (value: void) => void
   let flightDataPromise = new Promise<void>(
@@ -55,7 +75,8 @@ export function injectRSCPayload({
   let startedRSC = false
   // Track whether we've injected head resources (import map + modulepreloads).
   // Skip injection when there's nothing to inject.
-  const hasHeadResources = !!importMapJson || modulePreloadUrls.length > 0
+  const hasHeadResources =
+    !!headHtml || !!importMapJson || modulePreloadUrls.length > 0
   let headResourcesInjected = !hasHeadResources
 
   // Buffer all HTML chunks enqueued during the current tick of the event loop
@@ -81,11 +102,14 @@ export function injectRSCPayload({
 
       if (!headResourcesInjected && end > 0) {
         const slice = end === chunk.length ? chunk : chunk.subarray(0, end)
-        const headIdx = findSequence(slice, headOpenBytes)
+        const headIdx = findHeadOpen(slice)
         if (headIdx >= 0) {
           headResourcesInjected = true
-          const afterHead = headIdx + headOpenBytes.length
+          const afterHead = slice.indexOf(GREATER_THAN, headIdx) + 1
           controller.enqueue(slice.subarray(0, afterHead))
+          if (headHtml) {
+            controller.enqueue(encoder.encode(headHtml))
+          }
           if (importMapJson) {
             controller.enqueue(
               encoder.encode(

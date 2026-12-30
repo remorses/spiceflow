@@ -7,6 +7,7 @@ import { test, expect, vi } from 'vitest'
 
 vi.mock('#deployment-id', () => ({
   getDeploymentId: async () => 'deploy-123',
+  getAssetsPrefix: async () => '/assets/',
 }))
 
 vi.mock('#rsc-runtime', () => ({
@@ -151,4 +152,38 @@ test('action body already read by middleware still reaches onError', async () =>
     )
 
   expect(errors).toHaveLength(1)
+})
+
+test('a missing build asset is retried, and a guard beacon reaches onError', async () => {
+  const errors: string[] = []
+  const app = new Spiceflow()
+    .onError(({ error }) => {
+      errors.push(`${error.name}: ${error.message}`)
+    })
+    .get('/assets/found.js', () => 'served by static middleware')
+
+  const statuses = await Promise.all(
+    ['/assets/found.js', '/assets/index-a.js', '/assets/index-a.js?__spiceflow_retry=5'].map(
+      async (path) => (await app.handle(new Request(`http://localhost${path}`))).status,
+    ),
+  )
+  const report = await app.handle(
+    new Request('http://localhost/__spiceflow/asset-error', {
+      method: 'POST',
+      body: JSON.stringify({
+        page: '/',
+        deploymentId: 'deploy-122',
+        attempt: 1,
+        action: 'reload',
+        failures: [{ url: '/assets/index-a.css', kind: 'stylesheet' }],
+      }),
+    }),
+  )
+
+  expect([...statuses, report.status]).toEqual([200, 307, 404, 204])
+  expect(errors).toMatchInlineSnapshot(`
+    [
+      "AssetLoadError: Asset failed to load on /, reload 1, build deploy-122: /assets/index-a.css (stylesheet)",
+    ]
+  `)
 })

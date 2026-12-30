@@ -28,7 +28,7 @@ describe('injectRSCPayload', () => {
     expect(result.match(/<\/body><\/html>/g)).toHaveLength(1)
   })
 
-  it('injects shared module preloads after the import map', async () => {
+  it('injects head html first, then the import map and shared module preloads', async () => {
     const encoder = new TextEncoder()
     const readable = new ReadableStream({
       start(controller) {
@@ -43,12 +43,13 @@ describe('injectRSCPayload', () => {
       injectRSCPayload({
         importMapJson: '{"imports":{"react":"/react.js"}}',
         modulePreloadUrls: ['/react.js', '/react.js', '/react-dom.js?v=1&x=2'],
+        headHtml: '<script>guard()</script>',
       }),
     )
     const result = await new Response(transformed).text()
 
     expect(result).toMatchInlineSnapshot(
-      `"<html><head><script type=\"importmap\">{\"imports\":{\"react\":\"/react.js\"}}</script><link rel=\"modulepreload\" href=\"/react.js\"><link rel=\"modulepreload\" href=\"/react-dom.js?v=1&amp;x=2\"></head><body>hello</body></html>"`,
+      `"<html><head><script>guard()</script><script type=\"importmap\">{\"imports\":{\"react\":\"/react.js\"}}</script><link rel=\"modulepreload\" href=\"/react.js\"><link rel=\"modulepreload\" href=\"/react-dom.js?v=1&amp;x=2\"></head><body>hello</body></html>"`,
     )
   })
 
@@ -122,4 +123,24 @@ describe('injectRSCPayload', () => {
     )
     expect(result).not.toContain('</\\script>')
   })
+})
+
+it('injects head html into a head with attributes, never into <header>', async () => {
+  const readable = new ReadableStream({
+    start(controller) {
+      controller.enqueue(
+        new TextEncoder().encode('<html><body><header>x</header></body></html>'),
+      )
+      controller.close()
+    },
+  })
+  const withAttributes = new Response('<html><head data-theme="light"><title>t</title></head><body>x</body></html>')
+    .body!.pipeThrough(injectRSCPayload({ headHtml: '<script>guard()</script>' }))
+  const noHead = readable.pipeThrough(injectRSCPayload({ headHtml: '<script>guard()</script>' }))
+  expect([await new Response(withAttributes).text(), await new Response(noHead).text()]).toMatchInlineSnapshot(`
+    [
+      "<html><head data-theme="light"><script>guard()</script><title>t</title></head><body>x</body></html>",
+      "<html><body><header>x</header></body></html>",
+    ]
+  `)
 })

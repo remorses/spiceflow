@@ -26,6 +26,8 @@ import {
 } from 'vite'
 import { prerenderPlugin } from './react/prerender.js'
 import { PRERENDERED_DIR } from './react/deployment.js'
+import { assetsPrefixFor } from './react/asset-recovery.js'
+import { assetUploadPlugin } from './react/asset-upload.js'
 import { serverFileGuardPlugin } from './server-file-guard.js'
 import { logger } from './logger.js'
 import { traceAndCopyDependencies, type NftOptions } from './trace-dependencies.js'
@@ -218,6 +220,7 @@ export default function spiceflow({
   let resolvedRscOutDir = path.join(resolvedOutDir, 'rsc')
   let resolvedSsrOutDir = path.join(resolvedOutDir, 'ssr')
   let resolvedBase = ''
+  let resolvedAssetsDir = 'assets'
   let buildCleanedOnce = false
   let isCloudflareProject = false
   let isCloudflareRuntime = false
@@ -414,6 +417,12 @@ export default function spiceflow({
       getPrerenderToken: () => buildPrerenderToken,
       origin: prerenderOrigin,
     }),
+    assetUploadPlugin({
+      getAssets: () => ({
+        dir: resolvedAssetsDir,
+        prefix: assetsPrefixFor({ basePath: resolvedBase, assetsDir: resolvedAssetsDir }),
+      }),
+    }),
     serverFileGuardPlugin(),
     outputModulePackagePlugin(),
     // Automatically generate Vercel Build Output when VERCEL=1 is set
@@ -552,6 +561,7 @@ export default function spiceflow({
         resolvedRscOutDir = config.environments.rsc.build.outDir
         resolvedSsrOutDir = config.environments.ssr.build.outDir
         resolvedBase = extractBasePathname(config.base || '/')
+        resolvedAssetsDir = config.environments.client.build.assetsDir
         isCloudflareRuntime = config.plugins.some((plugin) =>
           plugin.name.startsWith('vite-plugin-cloudflare:'),
         )
@@ -961,6 +971,7 @@ export default function spiceflow({
       return [
         `export default ${JSON.stringify(buildDeploymentId)}`,
         `export const prerenderToken = ${JSON.stringify(buildPrerenderToken)}`,
+        `export const assetsPrefix = ${JSON.stringify(assetsPrefixFor({ basePath: resolvedBase, assetsDir: resolvedAssetsDir }))}`,
       ].join('\n')
     }),
     // Resolved directory paths for RSC runtime filesystem access.

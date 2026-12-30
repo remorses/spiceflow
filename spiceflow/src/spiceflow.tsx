@@ -82,8 +82,17 @@ import {
   PRERENDER_TOKEN_HEADER,
   stripRscUrl,
 } from './react/deployment.js'
-import { getDeploymentId, getPrerenderToken } from '#deployment-id'
+import { getAssetsPrefix, getDeploymentId, getPrerenderToken } from '#deployment-id'
+import {
+  ASSET_ERROR_PATH,
+  ASSET_REPORT_MAX_BYTES,
+  AssetLoadError,
+  parseAssetErrorReport,
+  readBodyUpTo,
+  recoverMissingAsset,
+} from './react/asset-recovery.js'
 import { readPrerendered } from '#prerendered'
+import { getAssetStore } from '#asset-store'
 
 import {
   __spiceflowVitestMode,
@@ -2395,6 +2404,12 @@ export class Spiceflow<
     }
     const u = request.parsedUrl
 
+    // Browsers report hashed client files that failed to load (asset-recovery.ts).
+    const assetsPrefix = await getAssetsPrefix()
+    if (assetsPrefix && request.method === 'POST' && u.pathname === this.basePath + ASSET_ERROR_PATH) {
+      return this.reportAssetError({ request, assetsPrefix })
+    }
+
     let path = u.pathname
     // Strip .rsc suffix before route matching — the client appends it for RSC
     // data fetches, but routes are registered without it.
@@ -2473,7 +2488,7 @@ export class Spiceflow<
       tracer: this.tracer,
       serverTiming: this.serverTiming,
     })
-    const response = !requestTracing.tracer
+    const appResponse = !requestTracing.tracer
       ? await this.executeRequest(request, u, path, customState, undefined, undefined)
       : await withSpan(
           requestTracing.tracer,
@@ -2497,6 +2512,12 @@ export class Spiceflow<
             )
           },
         )
+
+    // A hashed client file this build does not have (404 after static files and
+    // routes): read it from the asset store, or retry while a deploy spreads.
+    const response = assetsPrefix
+      ? await recoverMissingAsset({ request, response: appResponse, assetsPrefix, store: getAssetStore() })
+      : appResponse
 
     // SpiceflowTestResponse is vitest-only and carries JSX directly.
     // Skip deployment-id stamping and server-timing since those create
@@ -3053,6 +3074,32 @@ export class Spiceflow<
         'content-type': 'application/json',
       },
     })
+  }
+
+  // Guard beacon from a browser: hands an AssetLoadError to the app's .onError()
+  // handlers, so error tracking sees files that failed to load, also when the
+  // page recovered by reloading or the client entry never ran.
+  private async reportAssetError({
+    request,
+    assetsPrefix,
+  }: {
+    request: Request
+    assetsPrefix: string
+  }): Promise<Response> {
+    const done = new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } })
+    // The guard beacon is same-origin; browsers send sec-fetch-site on it.
+    if (request.headers.get('sec-fetch-site') === 'cross-site') return done
+    const body = await readBodyUpTo({ request, maxBytes: ASSET_REPORT_MAX_BYTES })
+    if (body === undefined) return done
+    const error = parseAssetErrorReport({ body, assetsPrefix })
+    if (!(error instanceof AssetLoadError)) return done
+    await this.runErrorHandlers({
+      context: {},
+      onErrorHandlers: this.onErrorHandlers,
+      error,
+      request,
+    })
+    return done
   }
 
   private async runErrorHandlers({

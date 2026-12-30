@@ -2,12 +2,14 @@
 $schema: https://holocron.so/frontmatter.json
 title: Deployment skew between clients and servers
 sidebarTitle: Deployment Skew
-description: How Spiceflow stamps a deployment id on Flight responses so stale browser clients detect a new deploy and hard-reload instead of breaking hydration.
+description: How Spiceflow detects a new deploy, recovers from hashed files that are missing during and after a deploy, and reports them to .onError().
 icon: "lucide:git-branch"
 prompt: |
   Write the deployment skew guide from @/spiceflow/src/react/deployment.ts,
-  @/spiceflow/src/react/deployment-id.rsc.ts, and @/spiceflow/src/react/entry.client.tsx.
-  Explain how stale clients detect a new deploy and hard-reload.
+  @/spiceflow/src/react/deployment-id.rsc.ts, @/spiceflow/src/react/asset-recovery.ts,
+  @/spiceflow/src/react/asset-store.workerd.ts and @/spiceflow/src/react/entry.client.tsx.
+  Explain how stale clients detect a new deploy and hard-reload, and how missing
+  assets are retried, reloaded and reported.
 ---
 
 # Deployment skew between clients and servers
@@ -62,42 +64,92 @@ Old client looks up "abc123" in its OWN baked-in references map
     ↓
 Finds it → import("./user-components-f8a2c1.js")  ← old chunk URL
     ↓
-CDN still serves the old chunk → component loads ✅
+Old chunk is gone after the deploy → 404 → recovery reloads the page
 ```
 
-The old client never sees or uses the new server's chunk URLs. It always resolves through its own compiled map, loading its own version of every component — through the same React instance already in memory.
+The old client never sees or uses the new server's chunk URLs. It always resolves through its own compiled map, loading its own version of every component through the same React instance already in memory. That is also why it cannot keep working after a deploy: its chunks no longer exist (see below), so Spiceflow reloads it onto the new build.
 
 ## No Duplicate React Instances
 
 If the flight payload contained chunk URLs directly and the client loaded them, the new chunks would bring in a second copy of React — breaking hooks, context, and everything else. But because the client always loads chunks from its own build (via its baked-in references map), there's only ever one React instance. The new server's chunk layout is irrelevant to the old client.
 
-## CDN Asset Persistence
+## Old Assets Are Gone After a Deploy
 
-This works because CDNs keep old hashed assets around:
+Do not count on old hashed files. **Cloudflare Workers Assets** serves only the files of the active version: after a deploy, `/assets/index-D68KR46S.js` of the previous build returns 404. Many hosts and self-hosted servers behave the same way, because a clean build output has only the new files.
 
-- **Cloudflare Workers Assets** uses content-hash-based deduplication. On each deploy it compares file hashes with previously deployed assets and only uploads changed files. Old unchanged files remain accessible.
-- **Cloudflare Pages** caches assets for up to a week after deployment.
-- **Any CDN with immutable caching** for content-hashed files (`user-components-f8a2c1.js`) will continue serving old chunks.
+A deploy also does not switch all traffic at once. On Cloudflare Workers it spreads over about **two minutes**. During that window some requests reach the old version and some reach the new one:
 
-As long as old chunk files aren't actively purged, the old client can load them indefinitely.
+```
+                   ┌──────────────────────────────┐
+browser ── HTML ──►│ new version (has new files)  │
+   │               └──────────────────────────────┘
+   │               ┌──────────────────────────────┐
+   └── /assets/ ──►│ old version (has old files)  │──► 404 for every new file
+                   └──────────────────────────────┘
+```
+
+Both directions fail: new HTML asks the old version for new files, and old HTML asks the new version for old files. We measured it on a real Worker: for about 100 seconds after each `wrangler deploy`, most page loads had one to six missing files (entry script, framework chunk, page CSS, lazy client components).
+
+On Cloudflare, the fix is a KV namespace bound as `SPICEFLOW_ASSETS_KV` that keeps every build's files. See [Keep assets across Cloudflare deploys](/cloudflare-assets).
+
+## Recovery From Missing Files
+
+Production builds of Spiceflow recover from hashed files that fail to load:
+
+```
+GET /assets/x.js ─► version without it ─► SPICEFLOW_ASSETS_KV has it ─► 200
+                                         └─► no KV binding: wait, 307 to the same file (5 times, about 3s)
+                                         └─► still missing ─► 404
+
+404 or failed load ─► guard script in <head> ─► reload the page (5 times per tab, with backoff)
+                                            └─► POST /__spiceflow/asset-error ─► .onError({ error: AssetLoadError })
+```
+
+1. **Asset store (Cloudflare).** With the `SPICEFLOW_ASSETS_KV` binding, `vite build` uploads the hashed files to KV and the Worker serves the ones the live version does not have. Both directions of a deploy and old tabs get their files. Setup: [Keep assets across Cloudflare deploys](/cloudflare-assets).
+2. **Server retry (no asset store).** A request for a missing file under `/assets/` that reaches the server gets a short wait and a `307` to the same file, so the browser asks again and can reach the other version. After 5 retries it answers `404`.
+3. **Guard script.** An inline script at the start of `<head>` listens for failed stylesheets, scripts, module preloads, images, the client entry and client components. On a failure it reloads the page. A page with a missing stylesheet stays hidden until the reload, so the visitor never sees an unstyled page.
+4. **Bounded reloads.** The guard reloads at most 5 times in 3 minutes per tab, on any page (waits of 0, 1, 2, 4 and 8 seconds), counted in `sessionStorage`. When a file is really gone, the page stops reloading and stays as it is.
+5. **Soft navigation and actions.** A page of the new build whose `.rsc` request reaches the old version gets a `204` with the old deployment id. The client asks again after 250 ms, 500 ms, 1 s and 2 s, instead of loading the old HTML. A page of an old build that reaches the new version hard-navigates to the new HTML.
+
+### Error tracking
+
+The guard sends every failure to `POST /__spiceflow/asset-error`, also when the reload fixed the page and when the client entry never ran. Spiceflow passes it to your `.onError()` handlers as an `AssetLoadError`:
+
+```ts
+import { AssetLoadError, Spiceflow } from 'spiceflow'
+
+export const app = new Spiceflow().onError(({ error }) => {
+  if (error instanceof AssetLoadError) {
+    // error.action: 'reload' | 'gave-up', error.failures: [{ url, kind }]
+    captureException(error, { tags: { kind: 'asset-load' } })
+  }
+})
+```
+
+Reports with `action: 'reload'` are normal during a deploy. `gave-up` means a visitor kept a broken page: alert on those.
+
+### What each failure does
+
+| Failure | What the visitor sees without recovery | With KV asset store | Without it |
+| --- | --- | --- | --- |
+| Entry script (`/assets/index-*.js`) | Page renders but nothing is interactive | Served from KV | Server retry, then reload |
+| Lazy client component chunk | Error boundary or blank section | Served from KV | Server retry, then reload |
+| `modulepreload` | Entry import fails later | Served from KV | Server retry, then reload |
+| Page CSS | Unstyled page | Served from KV | Server retry, then hidden page and reload |
+| Images and fonts under `/assets/` | Broken image, fallback font | Served from KV | Server retry; images also reload |
+| Soft navigation (`.rsc`) to an older server | Hard load of the old HTML | Client retries the request, up to about 4s | Same |
+| Soft navigation from a stale tab | Old client renders new payload | Server answers 204, client hard-navigates | Same |
+| Server action from a stale tab or to an older server | Action runs on mismatched code | Server skips it (204), client retries or hard-navigates | Same |
+| Prerendered pages | No failure: a version reads its own prerendered files | Nothing needed | Nothing needed |
+| HTML cached by a CDN or browser | Old HTML asks for files no version has | Served from KV for one year | Reload, then `gave-up` report |
+
+Recovery runs only in production builds. Dev has no deployment id and no hashed files.
 
 ## Spiceflow's Approach
 
-Spiceflow does **not** use cookies or 409 responses for deployment skew protection. Both client navigations and server actions execute normally against the new server, as long as referenced client components remain backward-compatible.
+Spiceflow resolves client components through the client's own references map, so an old client never loads chunks of a new build. Each production build also stamps a unique **deployment ID** (build timestamp plus random suffix), available via `getDeploymentId()`. Every flight response carries it in `x-spiceflow-deployment-id`.
 
-This works because:
-
-1. The referenceKey (`hash(filePath)#exportName`) is stable — same file path, same ID across deploys
-2. The flight payload contains only referenceKeys, not chunk URLs — the old client resolves from its own map
-3. The old client loads its own chunks from CDN, using its own React instance
-4. No duplicate modules, no hydration mismatches
-
-Cross-deployment requests can fail in two cases:
-
-- **New client component** — the new server renders JSX containing a `"use client"` component that didn't exist in the old build. The old client's references map won't have that ID.
-- **Changed props interface** — a client component keeps the same file path but its props shape changes between deploys. The old client loads old component code that receives incompatible props from the new server. This is the same as any API contract change and is a code compatibility concern rather than a framework issue.
-
-Each production build still stamps a unique **deployment ID** (build timestamp) into the server bundle, available via `getDeploymentId()`. This is useful for analytics, logging, and cache keys — but it's not used to block requests.
+When the deployment id of a `.rsc` request differs from the server's, the server skips the page or action work and returns `204`. The client then retries (server older than the page) or hard-navigates to the document URL (page older than the server). This prevents an old client from running against a new server, where client references may not exist or props may have changed.
 
 ## Encryption of Bound Arguments
 
@@ -113,13 +165,13 @@ This only matters for inline server actions that capture variables. Top-level ex
 ┌──────────────────────────────────────────────────────────────────────┐
 │                What happens across deployments?                      │
 ├──────────────────────┬───────────────────────────────────────────────┤
-│ Client navigation    │ Executes normally on new server               │
-│ Server action call   │ Executes normally on new server               │
-│ Action returns JSX   │ Old client resolves refs from own map ✅       │
+│ Client navigation    │ Stale client hard-navigates (204 + header)    │
+│ Server action call   │ Skipped on mismatch, then retry or reload     │
 │ Action bound args    │ Needs stable RSC_ENCRYPTION_KEY if used       │
-│ New component in JSX │ Fails if component didn't exist in old build  │
 │ Client ref IDs       │ Stable (hash of file path)                    │
-│ Client chunk URLs    │ Old chunks served by CDN                      │
+│ Old chunk URLs       │ Kept in KV (SPICEFLOW_ASSETS_KV) for 1 year   │
+│ Missing asset        │ KV or server retry, then bounded reload       │
+│ Asset failures       │ AssetLoadError in .onError()                  │
 │ React instance       │ Always one — no duplicates                    │
 └──────────────────────┴───────────────────────────────────────────────┘
 ```
