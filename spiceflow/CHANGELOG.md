@@ -1,5 +1,18 @@
 # spiceflow
 
+## 1.26.0-rsc.27
+
+1. **`SPICEFLOW_ASSETS_KV` no longer needs an `id`.** The first `wrangler deploy` creates the namespace, and later builds find it through the deployed Worker. The build before that first deploy skips the upload instead of failing. Each Worker environment gets its own namespace. An `id` of a namespace you created still works.
+
+   ```jsonc
+   // wrangler.jsonc
+   {
+     "kv_namespaces": [{ "binding": "SPICEFLOW_ASSETS_KV" }],
+   }
+   ```
+
+   Setup: https://getspiceflow.com/cloudflare-assets
+
 ## 1.26.0-rsc.26
 
 1. **Pages keep working during and after Cloudflare deploys.** Bind a KV namespace as `SPICEFLOW_ASSETS_KV` and `vite build` uploads the hashed files under `/assets/` before `wrangler deploy`. When the live version does not have a file (the two minutes a deploy takes to spread, or a tab left open across a deploy), the Worker serves it from KV. Files expire one year after the last build that contained them. Spiceflow never creates the namespace: a binding without `id` fails the build with the command to run.
