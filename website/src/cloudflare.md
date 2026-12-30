@@ -100,12 +100,12 @@ Without `CLOUDFLARE_ENV=preview`, the generated `dist/rsc/wrangler.json` will co
 
 ## Assets Across Deploys
 
-Workers Assets serves only the files of the live version, and a deploy takes about two minutes to reach every location. Pages loaded in that window, and tabs left open, ask for JS and CSS files that are gone. Bind a KV namespace as `SPICEFLOW_ASSETS_KV` and `vite build` keeps every build's files there:
+Workers Assets serves only the files of the live version, and a deploy takes about two minutes to reach every location. Pages loaded in that window, and tabs left open, ask for JS and CSS files that are gone. Add a `SPICEFLOW_ASSETS_KV` binding and `vite build` keeps every build's files there. The first `wrangler deploy` creates the namespace:
 
 ```jsonc
 // wrangler.jsonc
 {
-  "kv_namespaces": [{ "binding": "SPICEFLOW_ASSETS_KV", "id": "<namespace id>" }],
+  "kv_namespaces": [{ "binding": "SPICEFLOW_ASSETS_KV" }],
 }
 ```
 

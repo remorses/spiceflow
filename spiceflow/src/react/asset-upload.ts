@@ -10,6 +10,10 @@
 // of the new version are in KV before any visitor can ask for them. Keys are the
 // request pathnames. They already contain a content hash, so an unchanged file is
 // stored once and rewritten only to extend its expiry.
+//
+// The binding needs no `id`: the first `wrangler deploy` creates the namespace (the
+// build before it skips the upload), later wrangler commands read the id from the
+// deployed Worker.
 
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
@@ -90,27 +94,17 @@ export function planAssetWrites({
 
 type KvBindingConfig = { binding?: string; id?: string }
 
-/** The SPICEFLOW_ASSETS_KV binding of the built Worker config, or a setup error. */
-export function findAssetStoreBinding({
-  config,
-  cloudflareEnv,
-}: {
-  config: { name?: string; kv_namespaces?: KvBindingConfig[] }
-  cloudflareEnv?: string
-}): { id: string } | undefined | Error {
-  const binding = config.kv_namespaces?.find((kv) => kv.binding === ASSET_STORE_BINDING)
-  if (!binding) return undefined
-  if (binding.id) return { id: binding.id }
-  const where = cloudflareEnv ? `"env": { "${cloudflareEnv}": { "kv_namespaces": [...] } }` : '"kv_namespaces"'
-  return new Error(
-    [
-      `KV binding ${ASSET_STORE_BINDING} has no "id". Spiceflow never creates the namespace, and wrangler deploy would create an empty one.`,
-      `Create it, then add the id to ${where} in wrangler.jsonc:`,
-      `  npx wrangler kv namespace create ${config.name || 'my-worker'}-assets`,
-      `  { "binding": "${ASSET_STORE_BINDING}", "id": "<id printed above>" }`,
-      'Setup: https://getspiceflow.com/cloudflare-assets',
-    ].join('\n'),
-  )
+/** The built Worker config binds SPICEFLOW_ASSETS_KV, with or without an `id`. */
+export function hasAssetStoreBinding({ config }: { config: { kv_namespaces?: KvBindingConfig[] } }): boolean {
+  return Boolean(config.kv_namespaces?.some((kv) => kv.binding === ASSET_STORE_BINDING))
+}
+
+/**
+ * wrangler resolves a binding without `id` from the deployed Worker. This error
+ * means no deploy has created the namespace yet: `wrangler deploy` creates it.
+ */
+function isNamespaceNotCreated(error: unknown): boolean {
+  return error instanceof Error && error.message.includes('No namespace ID found')
 }
 
 async function listFiles(dir: string): Promise<string[]> {
@@ -205,9 +199,7 @@ export async function uploadAssetsToKv({
 }): Promise<void> {
   const configPath = path.join(rscOutDir, 'wrangler.json')
   const config = JSON.parse(await readFile(configPath, 'utf8').catch(() => '{}'))
-  const binding = findAssetStoreBinding({ config, cloudflareEnv: process.env.CLOUDFLARE_ENV })
-  if (binding instanceof Error) throw binding
-  if (!binding) return
+  if (!hasAssetStoreBinding({ config })) return
   if (!assetsPrefix) throw new Error(`${ASSET_STORE_BINDING}: build.assetsDir is empty, so hashed files have no prefix to store`)
 
   const dir = path.join(clientOutDir, assetsDir)
@@ -219,9 +211,15 @@ export async function uploadAssetsToKv({
   const target = ['--binding', ASSET_STORE_BINDING, '--config', configPath, '--remote']
 
   logger.info(`${ASSET_STORE_BINDING}: checking ${keyToFile.size} hashed files in KV`)
-  const stored = parseKeyList(
-    await runWrangler({ root, args: ['kv', 'key', 'list', '--prefix', assetsPrefix, ...target] }),
+  const listed = await runWrangler({ root, args: ['kv', 'key', 'list', '--prefix', assetsPrefix, ...target] }).catch(
+    (error: unknown) => error,
   )
+  if (isNamespaceNotCreated(listed)) {
+    logger.info(`${ASSET_STORE_BINDING}: no namespace yet. wrangler deploy creates it, the next build uploads files`)
+    return
+  }
+  if (typeof listed !== 'string') throw listed
+  const stored = parseKeyList(listed)
   const writes = planAssetWrites({ keys: [...keyToFile.keys()], stored, nowMs: Date.now() })
   if (writes.length === 0) {
     logger.info(`${ASSET_STORE_BINDING}: all ${keyToFile.size} files already stored`)

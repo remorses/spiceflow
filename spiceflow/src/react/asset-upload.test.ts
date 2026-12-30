@@ -4,7 +4,6 @@ import {
   ASSET_TTL_SECONDS,
   assetKey,
   contentTypeFor,
-  findAssetStoreBinding,
   isPublicAsset,
   planAssetWrites,
 } from './asset-upload.js'
@@ -33,26 +32,6 @@ describe('planAssetWrites', () => {
         "/assets/written-31-days-ago.js",
         "/assets/new.js",
       ]
-    `)
-  })
-})
-
-describe('findAssetStoreBinding', () => {
-  test('no binding keeps the feature off, a binding without id is a setup error', () => {
-    const off = findAssetStoreBinding({ config: { kv_namespaces: [{ binding: 'CACHE', id: 'x' }] } })
-    const on = findAssetStoreBinding({ config: { kv_namespaces: [{ binding: 'SPICEFLOW_ASSETS_KV', id: 'abc' }] } })
-    const missingId = findAssetStoreBinding({
-      config: { name: 'site-preview', kv_namespaces: [{ binding: 'SPICEFLOW_ASSETS_KV' }] },
-      cloudflareEnv: 'preview',
-    })
-    expect(off).toBe(undefined)
-    expect(on).toEqual({ id: 'abc' })
-    expect(missingId instanceof Error && missingId.message).toMatchInlineSnapshot(`
-      "KV binding SPICEFLOW_ASSETS_KV has no "id". Spiceflow never creates the namespace, and wrangler deploy would create an empty one.
-      Create it, then add the id to "env": { "preview": { "kv_namespaces": [...] } } in wrangler.jsonc:
-        npx wrangler kv namespace create site-preview-assets
-        { "binding": "SPICEFLOW_ASSETS_KV", "id": "<id printed above>" }
-      Setup: https://getspiceflow.com/cloudflare-assets"
     `)
   })
 })

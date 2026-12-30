@@ -7,7 +7,7 @@ icon: "lucide:archive"
 prompt: |
   Write the Cloudflare asset store guide from @/spiceflow/src/react/asset-upload.ts,
   @/spiceflow/src/react/asset-store.workerd.ts and @/spiceflow/src/react/asset-recovery.ts.
-  Explain why deploys break pages, the KV setup, uploads, expiry, cost and environments.
+  Explain why deploys break pages, the KV setup (binding without id), uploads, expiry, cost and environments.
 ---
 
 # Keep assets across Cloudflare deploys
@@ -17,11 +17,11 @@ Add one KV binding and every build's hashed files stay available, so visitors ne
 ```jsonc
 // wrangler.jsonc
 {
-  "kv_namespaces": [{ "binding": "SPICEFLOW_ASSETS_KV", "id": "<namespace id>" }],
+  "kv_namespaces": [{ "binding": "SPICEFLOW_ASSETS_KV" }],
 }
 ```
 
-No Vite option. `vite build` uploads the files, the Worker serves them when Workers Assets does not have them.
+No `id` and no Vite option. `vite build` uploads the files, the Worker serves them when Workers Assets does not have them.
 
 ## Why deploys break pages
 
@@ -56,35 +56,34 @@ GET /assets/index-B2.js ──► Workers Assets has it ──► 200, no Worker
 
 ## Setup
 
-### 1. Create the namespace
+### 1. Add the binding
 
-Spiceflow never creates the namespace. Create one per environment:
-
-```bash
-npx wrangler kv namespace create my-app-assets
-npx wrangler kv namespace create my-app-preview-assets
-```
-
-### 2. Add the binding
-
-The binding name is fixed: `SPICEFLOW_ASSETS_KV`. Bindings are not inherited by environments, so add it to each one with its own namespace:
+The binding name is fixed: `SPICEFLOW_ASSETS_KV`. Bindings are not inherited by environments, so add it to each one:
 
 ```jsonc
 // wrangler.jsonc
 {
   "name": "my-app",
-  "kv_namespaces": [{ "binding": "SPICEFLOW_ASSETS_KV", "id": "<my-app-assets id>" }],
+  // Keeps every build's /assets/ files, so pages work while a deploy spreads.
+  // https://getspiceflow.com/cloudflare-assets
+  "kv_namespaces": [{ "binding": "SPICEFLOW_ASSETS_KV" }],
   "env": {
     "preview": {
-      "kv_namespaces": [{ "binding": "SPICEFLOW_ASSETS_KV", "id": "<my-app-preview-assets id>" }],
+      "kv_namespaces": [{ "binding": "SPICEFLOW_ASSETS_KV" }],
     },
   },
 }
 ```
 
-`CLOUDFLARE_ENV=preview vite build` uploads to the preview namespace, a plain `vite build` to the production one.
+### 2. Deploy twice
 
-A binding without `id` fails the build with the commands above. Without the check, `wrangler deploy` would create a new empty namespace on its own.
+Without an `id`, the first `wrangler deploy` creates the namespace and binds it to the Worker. The `vite build` before it skips the upload. Every build after it finds the namespace through the deployed Worker and uploads the files. Each Worker (production, `preview`) gets its own namespace.
+
+To use a namespace you created yourself, add its `id`. Build and Worker then use that one:
+
+```bash
+npx wrangler kv namespace create my-app-assets
+```
 
 ### 3. Credentials for the build
 
@@ -92,7 +91,7 @@ A binding without `id` fails the build with the commands above. Without the chec
 
 When the upload fails, the build fails. A build that deployed without its files in KV would break pages again.
 
-The first deploy with the binding is not protected yet: the version it replaces has no files in KV and no code to read them. Every deploy after it is.
+The first two deploys with the binding are not protected yet: the first creates the namespace, the second uploads the files of the new version but replaces a version with none in KV. Every deploy after them is.
 
 ### 4. Check it
 
@@ -123,7 +122,7 @@ On the free plan, keep builds under 1,000 written files per day. Builds that cha
 
 Apps without the binding still recover, but visitors can notice it:
 
-- **Server retry.** A request for a missing `/assets/` file gets a short wait and a `307` to the same file, five times in about 3 seconds, so the browser can reach the other version while a deploy spreads.
+- **Server retry.** A request for a missing `/assets/` file gets a short wait and a `307` to the same file, five times in about 3 seconds, so the browser can reach the other version while a deploy spreads. Only misses under `/assets/` get it; other 404s stay plain.
 - **Page reload guard.** An inline script reloads the page when a hashed file fails to load, at most 5 times per tab in 3 minutes.
 
-With the binding, the server retry is skipped: a file that KV does not have is really gone. The reload guard stays on in both cases, for files that expired, pages cached longer than a year and network errors. Every failure reaches `.onError()` as an `AssetLoadError`. See [Deployment Skew](/deployment-skew#recovery-from-missing-files).
+With the binding, the server retry is skipped: a file that KV does not have is really gone and gets a plain `404`. The reload guard stays on in both cases, for files that expired, pages cached longer than a year and network errors. Every failure reaches `.onError()` as an `AssetLoadError`. See [Deployment Skew](/deployment-skew#recovery-from-missing-files).

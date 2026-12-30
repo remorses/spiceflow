@@ -8,4 +8,8 @@
   "assets": {
     "binding": "ASSETS",
   },
+  // SPICEFLOW_ASSETS_KV: Spiceflow keeps every build's /assets/ JS and CSS here, so pages
+  // keep working while a deploy spreads and in tabs left open across deploys.
+  // The first wrangler deploy creates it. https://getspiceflow.com/cloudflare-assets
+  "kv_namespaces": [{ "binding": "SPICEFLOW_ASSETS_KV" }],
 }
