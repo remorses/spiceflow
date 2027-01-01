@@ -103,8 +103,9 @@ export function hasAssetStoreBinding({ config }: { config: { kv_namespaces?: KvB
  * wrangler resolves a binding without `id` from the deployed Worker. This error
  * means no deploy has created the namespace yet: `wrangler deploy` creates it.
  */
-function isNamespaceNotCreated(error: unknown): boolean {
-  return error instanceof Error && error.message.includes('No namespace ID found')
+export function isNamespaceNotCreated(error: unknown): boolean {
+  // wrangler 4.39-4.9x: "No namespace ID found for binding", 4.130+: "No KV namespace ID found for binding"
+  return error instanceof Error && /No (KV )?namespace ID found/.test(error.message)
 }
 
 async function listFiles(dir: string): Promise<string[]> {

@@ -4,6 +4,7 @@ import {
   ASSET_TTL_SECONDS,
   assetKey,
   contentTypeFor,
+  isNamespaceNotCreated,
   isPublicAsset,
   planAssetWrites,
 } from './asset-upload.js'
@@ -34,6 +35,15 @@ describe('planAssetWrites', () => {
       ]
     `)
   })
+})
+
+test('isNamespaceNotCreated matches old and new wrangler messages', () => {
+  const messages = [
+    'No namespace ID found for binding "SPICEFLOW_ASSETS_KV". Add one to your wrangler config file',
+    'No KV namespace ID found for binding "SPICEFLOW_ASSETS_KV" in the deployed Worker settings',
+    'Authentication error [code: 10000]',
+  ]
+  expect(messages.map((m) => isNamespaceNotCreated(new Error(m)))).toEqual([true, true, false])
 })
 
 test('contentTypeFor', () => {
