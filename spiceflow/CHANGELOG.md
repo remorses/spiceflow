@@ -1,5 +1,9 @@
 # spiceflow
 
+## 1.26.0-rsc.28
+
+1. **Fixed the first build with `SPICEFLOW_ASSETS_KV` failing on wrangler 4.130 and newer.** Before the first `wrangler deploy` creates the namespace, the build now skips the upload with every wrangler version, instead of failing with `No KV namespace ID found for binding`.
+
 ## 1.26.0-rsc.27
 
 1. **`SPICEFLOW_ASSETS_KV` no longer needs an `id`.** The first `wrangler deploy` creates the namespace, and later builds find it through the deployed Worker. The build before that first deploy skips the upload instead of failing. Each Worker environment gets its own namespace. An `id` of a namespace you created still works.
